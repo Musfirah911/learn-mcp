@@ -4,6 +4,7 @@ import { registerCreateNote } from "./tools/create-note";
 import { registerDeleteNote } from "./tools/delete-note";
 import { registerGetNote } from "./tools/get-note";
 import { registerListNotes } from "./tools/list-notes";
+import { registerNoteResources } from "./resources/notes";
 
 /**
  * Builds a brand-new MCP server for one request.
@@ -15,8 +16,12 @@ import { registerListNotes } from "./tools/list-notes";
  * The factory gets no `env` argument, so the bindings (NOTES) come from
  * `cloudflare:workers` and are passed to each tool. They are handles to
  * Cloudflare services, not data: the notes themselves live in KV.
+ *
+ * `notesChanged` tells clients listening on subscriptions/listen that the list
+ * of note resources changed. index.ts supplies it from the handler, because
+ * the handler, not this short-lived server, owns the open streams.
  */
-export function createServer(): McpServer {
+export function createServer(notesChanged: () => void): McpServer {
   const server = new McpServer({
     name: "learn-mcp-step-03",
     version: "0.1.0",
@@ -24,8 +29,10 @@ export function createServer(): McpServer {
 
   registerListNotes(server, env);
   registerGetNote(server, env);
-  registerCreateNote(server, env);
-  registerDeleteNote(server, env);
+  registerCreateNote(server, env, notesChanged);
+  registerDeleteNote(server, env, notesChanged);
+
+  registerNoteResources(server, env);
 
   return server;
 }

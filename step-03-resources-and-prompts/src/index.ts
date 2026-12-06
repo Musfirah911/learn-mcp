@@ -5,7 +5,14 @@ const MCP_ROUTE = "/mcp";
 
 // Built once when the Worker starts. That is safe because the handler holds no
 // request data: it calls createServer() to get a fresh server for every request.
-const mcpHandler = createMcpHandler(createServer, { route: MCP_ROUTE });
+//
+// The handler also owns the open subscriptions/listen streams, so list-changed
+// notifications go through its notify controls. The arrow function reads
+// mcpHandler only when a tool calls it, long after this line has run.
+const mcpHandler = createMcpHandler(
+  () => createServer(() => mcpHandler.notify.resourcesChanged()),
+  { route: MCP_ROUTE },
+);
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {

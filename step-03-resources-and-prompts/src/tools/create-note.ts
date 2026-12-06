@@ -29,7 +29,7 @@ const inputSchema = z.object({
 });
 const outputSchema = noteSchema;
 
-export function registerCreateNote(server: McpServer, env: Env): void {
+export function registerCreateNote(server: McpServer, env: Env, notesChanged: () => void): void {
   server.registerTool(
     "create_note",
     {
@@ -54,6 +54,9 @@ export function registerCreateNote(server: McpServer, env: Env): void {
         () => createNote(env.NOTES, { title, body, category }),
       );
       if ("isError" in note) return note;
+
+      // A new note is a new resource: tell listening clients to re-list.
+      notesChanged();
 
       return {
         // Include the ID, so the model can refer to this note in later calls.

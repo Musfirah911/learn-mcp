@@ -125,3 +125,12 @@ export async function listNotes(
 
   return { notes, nextCursor: page.list_complete ? null : page.cursor };
 }
+
+/**
+ * Up to `limit` note IDs that start with `start`, for autocompleting a
+ * note://{id} URI. IDs start with the category, so "ord" finds order notes.
+ */
+export async function noteIdsStartingWith(kv: KVNamespace, start: string, limit: number): Promise<string[]> {
+  const page = await kv.list({ prefix: `${KEY_PREFIX}${start}`, limit });
+  return page.keys.map((key) => key.name.slice(KEY_PREFIX.length));
+}

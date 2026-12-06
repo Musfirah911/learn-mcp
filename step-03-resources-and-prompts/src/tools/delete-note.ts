@@ -12,7 +12,7 @@ const outputSchema = z.object({
     .describe("The title of the note that was deleted, or null if its stored data was damaged."),
 });
 
-export function registerDeleteNote(server: McpServer, env: Env): void {
+export function registerDeleteNote(server: McpServer, env: Env, notesChanged: () => void): void {
   server.registerTool(
     "delete_note",
     {
@@ -41,6 +41,9 @@ export function registerDeleteNote(server: McpServer, env: Env): void {
           `No note has the ID "${id}", so nothing was deleted. It may already be gone, or the ID may be mistyped. Call list_notes to see the notes that exist.`,
         );
       }
+
+      // Only a real deletion changes the resource list; a missing note didn't.
+      notesChanged();
 
       const output = { id, title: result.title };
       const what = result.title === null ? `the damaged note ${id}` : `note "${result.title}" (ID ${id})`;
