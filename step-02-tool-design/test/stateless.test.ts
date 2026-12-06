@@ -10,10 +10,25 @@ type ToolResult = {
   structuredContent?: Record<string, unknown>;
 };
 
+type ListedTool = {
+  name: string;
+  title?: string;
+  outputSchema?: unknown;
+  annotations?: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
+};
+
 let nextId = 1;
 
-/** Sends one tools/call request to the Worker's own fetch handler. */
-async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+/**
+ * Sends one JSON-RPC request to the Worker's own fetch handler and returns its
+ * result. `name` is the tool name, for tools/call only.
+ */
+async function rpc<T>(method: string, params: Record<string, unknown>, name?: string): Promise<T> {
   const response = await exports.default.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
@@ -25,16 +40,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<To
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": PROTOCOL_VERSION,
       // The transport checks these headers against the body.
-      "Mcp-Method": "tools/call",
-      "Mcp-Name": name,
+      "Mcp-Method": method,
+      ...(name ? { "Mcp-Name": name } : {}),
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: nextId++,
-      method: "tools/call",
+      method,
       params: {
-        name,
-        arguments: args,
+        ...params,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
           "io.modelcontextprotocol/clientCapabilities": {},
@@ -48,10 +62,39 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<To
   if (response.status !== 200) {
     throw new Error(`Expected 200, got ${response.status}: ${await response.text()}`);
   }
-  const body = (await response.json()) as { result?: ToolResult; error?: unknown };
+  const body = (await response.json()) as { result?: T; error?: unknown };
   if (!body.result) throw new Error(`Expected a result, got ${JSON.stringify(body)}`);
   return body.result;
 }
+
+const callTool = (name: string, args: Record<string, unknown>) =>
+  rpc<ToolResult>("tools/call", { name, arguments: args }, name);
+
+// What hosts read before any call: the annotations drive their permission
+// prompts, so a wrong hint is a safety bug, not a cosmetic one.
+describe("tool list", () => {
+  it("lists exactly the four notes tools, each with a title, output schema and correct hints", async () => {
+    const { tools } = await rpc<{ tools: ListedTool[] }>("tools/list", {});
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+
+    expect(Object.keys(byName).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+
+    for (const tool of tools) {
+      expect(tool.title, `${tool.name} title`).toBeTruthy();
+      expect(tool.outputSchema, `${tool.name} outputSchema`).toBeDefined();
+    }
+
+    for (const name of ["list_notes", "get_note"]) {
+      expect(byName[name]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    }
+    expect(byName.create_note?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    });
+    expect(byName.delete_note?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  });
+});
 
 // Each call below is a separate request with a freshly built server, so a note
 // can only survive from one call to the next if it is stored in KV.
