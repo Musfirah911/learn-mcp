@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  // Today's date in UTC. A local date ahead of UTC is rejected as "in the future".
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-12-06",
+  // The notes live in Workers KV, never in the Worker's memory: every copy of the
+  // Worker reads the same store. This is step 4's own namespace,
+  // learn-mcp-step-04-notes, not shared with any other step. Local dev and tests
+  // use a local simulated namespace instead.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "b3ff894f7c584f949e442c9e71853ba9"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

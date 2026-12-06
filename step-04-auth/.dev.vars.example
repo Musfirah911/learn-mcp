@@ -1,0 +1,2 @@
+# Local secrets for `wrangler dev` go in .dev.vars (git-ignored), never in this file.
+# Steps 1 to 3 need none. Later steps add placeholders here, such as BETTER_AUTH_SECRET in step 4.
