@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { registerCreateNote } from "./tools/create-note";
 import { registerDeleteNote } from "./tools/delete-note";
 import { registerGetNote } from "./tools/get-note";
+import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListNotes } from "./tools/list-notes";
 import { registerNoteResources } from "./resources/notes";
 import { registerSummarizeNotes } from "./prompts/summarize-notes";
@@ -32,6 +33,7 @@ export function createServer(notesChanged: () => void): McpServer {
   registerGetNote(server, env);
   registerCreateNote(server, env, notesChanged);
   registerDeleteNote(server, env, notesChanged);
+  registerListCompanyMembers(server, env);
 
   registerNoteResources(server, env);
   registerSummarizeNotes(server);

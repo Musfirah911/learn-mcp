@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { type ToolResult, callTool, rpc } from "./helpers";
+import { type ToolResult, callTool, defaultUserNoteKey, rpc } from "./helpers";
 
 type ListedTool = {
   name: string;
@@ -17,18 +17,18 @@ type ListedTool = {
 // What hosts read before any call: the annotations drive their permission
 // prompts, so a wrong hint is a safety bug, not a cosmetic one.
 describe("tool list", () => {
-  it("lists exactly the four notes tools, each with a title, output schema and correct hints", async () => {
+  it("lists exactly the four notes tools and the admin tool, each with a title, output schema and correct hints", async () => {
     const { tools } = await rpc<{ tools: ListedTool[] }>("tools/list", {});
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
 
-    expect(Object.keys(byName).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+    expect(Object.keys(byName).sort()).toEqual(["create_note", "delete_note", "get_note", "list_company_members", "list_notes"]);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
       expect(tool.outputSchema, `${tool.name} outputSchema`).toBeDefined();
     }
 
-    for (const name of ["list_notes", "get_note"]) {
+    for (const name of ["list_notes", "get_note", "list_company_members"]) {
       expect(byName[name]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     }
     expect(byName.create_note?.annotations).toMatchObject({
@@ -124,7 +124,7 @@ describe("errors the model can act on", () => {
 
   it("reports a damaged note clearly, and can still delete it", async () => {
     const id = "general_11111111-1111-4111-8111-111111111111";
-    await env.NOTES.put(`note:${id}`, '{"not":"a note"}');
+    await env.NOTES.put(await defaultUserNoteKey(id), '{"not":"a note"}');
 
     const read = await callTool("get_note", { id });
     expect(read.isError).toBe(true);
@@ -134,7 +134,7 @@ describe("errors the model can act on", () => {
     const deleted = await callTool("delete_note", { id });
     expect(deleted.isError).not.toBe(true);
     expect(deleted.structuredContent).toEqual({ id, title: null });
-    expect(await env.NOTES.get(`note:${id}`)).toBeNull();
+    expect(await env.NOTES.get(await defaultUserNoteKey(id))).toBeNull();
   });
 
   it("hides a storage outage's internal error and says what to do", async () => {

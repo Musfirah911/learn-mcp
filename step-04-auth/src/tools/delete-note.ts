@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { requireIdentity } from "../auth/identity";
 import { deleteNote, noteIdSchema } from "../notes/store";
 import { toolError, withStorage } from "./errors";
 
@@ -28,11 +29,12 @@ export function registerDeleteNote(server: McpServer, env: Env, notesChanged: ()
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const owner = requireIdentity(ctx); // from the verified token, never from arguments
       const result = await withStorage(
         "delete_note",
         "The note may or may not have been deleted: call get_note with this ID to check before trying again.",
-        () => deleteNote(env.NOTES, id),
+        () => deleteNote(env.NOTES, owner, id),
       );
       if ("isError" in result) return result;
 

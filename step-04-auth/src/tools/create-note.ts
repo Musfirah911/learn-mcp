@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { requireIdentity } from "../auth/identity";
 import { BODY_MAX, TITLE_MAX, categorySchema, createNote, noteSchema } from "../notes/store";
 import { withStorage } from "./errors";
 
@@ -45,13 +46,14 @@ export function registerCreateNote(server: McpServer, env: Env, notesChanged: ()
         openWorldHint: false,
       },
     },
-    async ({ title, body, category }) => {
+    async ({ title, body, category }, ctx) => {
+      const owner = requireIdentity(ctx); // from the verified token, never from arguments
       // Not idempotent, so a blind retry could save the note twice: the error
       // tells the model to check first.
       const note = await withStorage(
         "create_note",
         "The note may or may not have been saved: call list_notes to check before trying again, so it isn't saved twice.",
-        () => createNote(env.NOTES, { title, body, category }),
+        () => createNote(env.NOTES, owner, { title, body, category }),
       );
       if ("isError" in note) return note;
 

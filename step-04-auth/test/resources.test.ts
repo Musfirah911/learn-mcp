@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { callTool, rpc, rpcReply } from "./helpers";
+import { callTool, defaultUserNoteKey, rpc, rpcReply } from "./helpers";
 
 type ListedResource = { uri: string; name: string; title?: string; mimeType?: string };
 type ReadResult = { contents: { uri: string; mimeType?: string; text?: string }[]; cacheScope?: string };
@@ -68,7 +68,7 @@ describe("resource errors", () => {
 
   it("reports damaged data as an internal error, without a Zod dump", async () => {
     const id = "general_33333333-3333-4333-8333-333333333333";
-    await env.NOTES.put(`note:${id}`, '{"not":"a note"}');
+    await env.NOTES.put(await defaultUserNoteKey(id), '{"not":"a note"}');
     const { error } = await readResource(`note://${id}`);
     expect(error?.code).toBe(-32603);
     expect(error?.message).toContain("damaged");

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { requireIdentity } from "../auth/identity";
 import { categorySchema, listNotes, noteSummarySchema } from "../notes/store";
 import { storageError, toolError } from "./errors";
 
@@ -55,10 +56,11 @@ export function registerListNotes(server: McpServer, env: Env): void {
         openWorldHint: false, // reads only this server's own store
       },
     },
-    async ({ category, limit, cursor }) => {
+    async ({ category, limit, cursor }, ctx) => {
+      const owner = requireIdentity(ctx); // from the verified token, never from arguments
       let output;
       try {
-        output = await listNotes(env.NOTES, { category, limit, cursor });
+        output = await listNotes(env.NOTES, owner, { category, limit, cursor });
       } catch (error) {
         // KV rejects a cursor it didn't issue or that has expired. Without a
         // cursor, a failure here can only be the store itself.

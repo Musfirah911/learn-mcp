@@ -1,7 +1,7 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { type AuthEnv, ORG_CLAIM, createAuth, mcpResource } from "./auth";
-import type { Identity, Role } from "./identity";
+import { type Identity, type Role, runAsIdentity } from "./identity";
 
 type GuardEnv = AuthEnv & { AUTH_DB: D1Database };
 
@@ -51,7 +51,8 @@ export function guardMcp(
         resource: new URL(resource),
         extra: identity,
       };
-      return serve(req, authInfo);
+      // Also keep the identity for this request's context-free callbacks.
+      return runAsIdentity(identity, () => serve(req, authInfo));
     },
     { resource },
   );

@@ -44,11 +44,33 @@ export type Note = z.infer<typeof noteSchema>;
 export const noteSummarySchema = noteSchema.omit({ body: true });
 export type NoteSummary = z.infer<typeof noteSummarySchema>;
 
-const KEY_PREFIX = "note:";
-const keyFor = (id: string) => `${KEY_PREFIX}${id}`;
+/**
+ * Whose notes these are: the company and user from the verified token (see
+ * src/auth/identity.ts), never from a tool argument.
+ */
+export type NoteOwner = { orgId: string; userId: string };
+
+/**
+ * Every note key starts with its owner: org:<orgId>:user:<userId>:note:<noteId>.
+ * Every read, write, delete and list below builds its key from this prefix,
+ * and lists only this prefix, so one user's calls can never reach another
+ * user's notes, even with a guessed note ID.
+ *
+ * The company comes first, so all of a company's data shares one prefix too.
+ */
+export function ownerPrefix(owner: NoteOwner): string {
+  // ":" separates the parts. An ID containing one could make two owners'
+  // prefixes overlap, so refuse it outright (Better Auth's IDs never have one).
+  for (const part of [owner.orgId, owner.userId]) {
+    if (!part || part.includes(":")) throw new Error("Invalid owner ID for a note key.");
+  }
+  return `org:${owner.orgId}:user:${owner.userId}:note:`;
+}
+const keyFor = (owner: NoteOwner, id: string) => `${ownerPrefix(owner)}${id}`;
 
 export async function createNote(
   kv: KVNamespace,
+  owner: NoteOwner,
   input: { title: string; body: string; category: NoteCategory },
 ): Promise<Note> {
   const note: Note = {
@@ -62,7 +84,7 @@ export async function createNote(
   // not one read per note. (KV metadata is capped at 1,024 bytes; a 120-character
   // title fits easily.)
   const summary: NoteSummary = noteSummarySchema.parse(note);
-  await kv.put(keyFor(note.id), JSON.stringify(note), { metadata: summary });
+  await kv.put(keyFor(owner, note.id), JSON.stringify(note), { metadata: summary });
   return note;
 }
 
@@ -76,8 +98,11 @@ export type NoteLookup =
   | { status: "missing" }
   | { status: "unreadable" };
 
-export async function getNote(kv: KVNamespace, id: string): Promise<NoteLookup> {
-  const raw = await kv.get(keyFor(id), "text");
+export async function getNote(kv: KVNamespace, owner: NoteOwner, id: string): Promise<NoteLookup> {
+  // Another user's note isn't "forbidden", it is simply not under this key:
+  // the answer is the same "missing" as for an ID that never existed, so the
+  // tools don't even reveal that the other note exists.
+  const raw = await kv.get(keyFor(owner, id), "text");
   if (raw === null) return { status: "missing" };
   // Check what came out of storage too: it is data from outside this request.
   // safeParse, not parse, so bad data becomes a status rather than a thrown dump.
@@ -95,20 +120,25 @@ export async function getNote(kv: KVNamespace, id: string): Promise<NoteLookup> 
  */
 export async function deleteNote(
   kv: KVNamespace,
+  owner: NoteOwner,
   id: string,
 ): Promise<{ status: "deleted"; title: string | null } | { status: "missing" }> {
-  const lookup = await getNote(kv, id);
+  const lookup = await getNote(kv, owner, id);
   if (lookup.status === "missing") return { status: "missing" };
-  await kv.delete(keyFor(id));
+  await kv.delete(keyFor(owner, id));
   return { status: "deleted", title: lookup.status === "found" ? lookup.note.title : null };
 }
 
 export async function listNotes(
   kv: KVNamespace,
+  owner: NoteOwner,
   options: { category?: NoteCategory | undefined; limit: number; cursor?: string | undefined },
 ): Promise<{ notes: NoteSummary[]; nextCursor: string | null }> {
-  // The category starts the ID, so a key prefix filters by category in KV itself.
-  const prefix = options.category ? `${KEY_PREFIX}${options.category}_` : KEY_PREFIX;
+  // Only this owner's prefix is ever listed. The category starts the note ID,
+  // so adding it to the prefix filters by category in KV itself. (A cursor
+  // can't escape the prefix: KV continues the same prefix-bounded listing.)
+  const base = ownerPrefix(owner);
+  const prefix = options.category ? `${base}${options.category}_` : base;
   const page = await kv.list<NoteSummary>({
     prefix,
     limit: options.limit,
@@ -130,7 +160,13 @@ export async function listNotes(
  * Up to `limit` note IDs that start with `start`, for autocompleting a
  * note://{id} URI. IDs start with the category, so "ord" finds order notes.
  */
-export async function noteIdsStartingWith(kv: KVNamespace, start: string, limit: number): Promise<string[]> {
-  const page = await kv.list({ prefix: `${KEY_PREFIX}${start}`, limit });
-  return page.keys.map((key) => key.name.slice(KEY_PREFIX.length));
+export async function noteIdsStartingWith(
+  kv: KVNamespace,
+  owner: NoteOwner,
+  start: string,
+  limit: number,
+): Promise<string[]> {
+  const base = ownerPrefix(owner);
+  const page = await kv.list({ prefix: `${base}${start}`, limit });
+  return page.keys.map((key) => key.name.slice(base.length));
 }

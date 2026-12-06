@@ -1,4 +1,5 @@
 import { type McpServer, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
+import { requireCurrentIdentity, requireIdentity } from "../auth/identity";
 import { getNote, listNotes, noteIdSchema, noteIdsStartingWith } from "../notes/store";
 
 // Notes as resources: the same notes the tools reach, but here the host app or
@@ -18,8 +19,10 @@ export function registerNoteResources(server: McpServer, env: Env): void {
     // resources/list: one entry per note, from one KV page. KV lists keys in ID
     // order, so past LIST_LIMIT notes this is the first page by ID, not the
     // newest notes; listNotes sorts only within the page.
-    list: async () => {
-      const { notes } = await readOrFail("list the notes", () => listNotes(env.NOTES, { limit: LIST_LIMIT }));
+    // Only the caller's own notes, from the verified token.
+    list: async (ctx) => {
+      const owner = requireIdentity(ctx);
+      const { notes } = await readOrFail("list the notes", () => listNotes(env.NOTES, owner, { limit: LIST_LIMIT }));
       return {
         resources: notes.map((note) => ({
           uri: noteUri(note.id),
@@ -31,9 +34,14 @@ export function registerNoteResources(server: McpServer, env: Env): void {
         })),
       };
     },
-    // Lets a client autocomplete the {id} part as the user types.
+    // Lets a client autocomplete the {id} part as the user types. This callback
+    // gets no request context, so it reads the identity the guard stored for
+    // this request: otherwise it could suggest other users' note IDs.
     complete: {
-      id: async (value) => readOrFail("look up note IDs", () => noteIdsStartingWith(env.NOTES, value, 20)),
+      id: async (value) => {
+        const owner = requireCurrentIdentity();
+        return readOrFail("look up note IDs", () => noteIdsStartingWith(env.NOTES, owner, value, 20));
+      },
     },
   });
 
@@ -48,7 +56,8 @@ export function registerNoteResources(server: McpServer, env: Env): void {
       // requesting client may cache them, and only for no time at all.
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },
-    async (uri, { id }) => {
+    async (uri, { id }, ctx) => {
+      const owner = requireIdentity(ctx);
       // The template matches any text after note://, so check the ID ourselves.
       // A malformed ID can't name a note, so it is "not found" too.
       const parsed = noteIdSchema.safeParse(id);
@@ -56,7 +65,7 @@ export function registerNoteResources(server: McpServer, env: Env): void {
         throw new ResourceNotFoundError(uri.href, `No note at ${uri.href}: note IDs look like "order_3f9c2a1e-…". List the resources, or call list_notes, to get real IDs.`);
       }
 
-      const lookup = await readOrFail("read the note", () => getNote(env.NOTES, parsed.data));
+      const lookup = await readOrFail("read the note", () => getNote(env.NOTES, owner, parsed.data));
       // The spec forbids an empty contents array for a missing resource: say so.
       if (lookup.status === "missing") {
         throw new ResourceNotFoundError(uri.href, `No note at ${uri.href}. It may have been deleted; list the resources again for current notes.`);

@@ -1,5 +1,6 @@
-import { exports } from "cloudflare:workers";
-import { signInWithOAuth } from "./oauth";
+import { env, exports } from "cloudflare:workers";
+import { ownerPrefix } from "../src/notes/store";
+import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // Every 2026-07-28 request describes itself: no initialize, no session.
 export const PROTOCOL_VERSION = "2026-07-28";
@@ -16,10 +17,27 @@ let nextId = 1;
 
 // /mcp needs a token now. Each test file has its own database, so each file
 // signs its default user in once, through the real OAuth flow, and reuses it.
-let defaultToken: Promise<string> | undefined;
-export function defaultAccessToken(): Promise<string> {
-  defaultToken ??= signInWithOAuth("tester@example.com").then((u) => u.accessToken);
-  return defaultToken;
+let defaultUser: Promise<SignedInUser> | undefined;
+const getDefaultUser = () => (defaultUser ??= signInWithOAuth("tester@example.com"));
+
+export async function defaultAccessToken(): Promise<string> {
+  return (await getDefaultUser()).accessToken;
+}
+
+/** The company a user is in (each test user has only their personal one). */
+export async function orgIdOf(userId: string): Promise<string> {
+  const row = await (env as unknown as Env).AUTH_DB
+    .prepare(`SELECT "organizationId" FROM "member" WHERE "userId" = ?`)
+    .bind(userId)
+    .first<{ organizationId: string }>();
+  if (!row) throw new Error(`user ${userId} has no company`);
+  return row.organizationId;
+}
+
+/** The KV key of the default user's note, for tests that plant data directly. */
+export async function defaultUserNoteKey(noteId: string): Promise<string> {
+  const { userId } = await getDefaultUser();
+  return `${ownerPrefix({ orgId: await orgIdOf(userId), userId })}${noteId}`;
 }
 
 /**

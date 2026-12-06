@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { requireIdentity } from "../auth/identity";
 import { getNote, noteIdSchema, noteSchema } from "../notes/store";
 import { toolError, withStorage } from "./errors";
 
@@ -22,8 +23,9 @@ export function registerGetNote(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
-      const lookup = await withStorage("get_note", "Try again in a moment.", () => getNote(env.NOTES, id));
+    async ({ id }, ctx) => {
+      const owner = requireIdentity(ctx); // from the verified token, never from arguments
+      const lookup = await withStorage("get_note", "Try again in a moment.", () => getNote(env.NOTES, owner, id));
       if ("isError" in lookup) return lookup;
 
       // Clear, recoverable errors: each says what happened and what to do next.
