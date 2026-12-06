@@ -6,6 +6,16 @@
   // Today's date in UTC. A local date ahead of UTC is rejected as "in the future".
   // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
   "compatibility_date": "2026-12-06",
+  // The notes live in Workers KV, never in the Worker's memory: every copy of the
+  // Worker reads the same store. This is step 2's own namespace,
+  // learn-mcp-step-02-notes, not shared with any other step. Local dev and tests
+  // use a local simulated namespace instead.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "7dfe3f4220ed4d628678680f60712835"
+    }
+  ],
   "observability": {
     "enabled": true
   }

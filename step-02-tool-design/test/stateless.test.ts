@@ -4,8 +4,16 @@ import { describe, expect, it } from "vitest";
 // Every 2026-07-28 request describes itself: no initialize, no session.
 const PROTOCOL_VERSION = "2026-07-28";
 
+type ToolResult = {
+  isError?: boolean;
+  content: { type: string; text: string }[];
+  structuredContent?: Record<string, unknown>;
+};
+
+let nextId = 1;
+
 /** Sends one tools/call request to the Worker's own fetch handler. */
-async function callTool(name: string, args: Record<string, unknown>, id: number) {
+async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const response = await exports.default.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
@@ -22,7 +30,7 @@ async function callTool(name: string, args: Record<string, unknown>, id: number)
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
-      id,
+      id: nextId++,
       method: "tools/call",
       params: {
         name,
@@ -40,40 +48,64 @@ async function callTool(name: string, args: Record<string, unknown>, id: number)
   if (response.status !== 200) {
     throw new Error(`Expected 200, got ${response.status}: ${await response.text()}`);
   }
-  return (await response.json()) as {
-    id: number;
-    result: {
-      isError?: boolean;
-      content: { type: string; text: string }[];
-      structuredContent: { greeting: string };
-    };
-  };
+  const body = (await response.json()) as { result?: ToolResult; error?: unknown };
+  if (!body.result) throw new Error(`Expected a result, got ${JSON.stringify(body)}`);
+  return body.result;
 }
 
-// What this proves: concurrent replies stay separate. What it doesn't: that the
-// McpServer is built per request. With a server shared at module level it still
-// passes, because greet keeps nothing on the server (checked by hand in step 1).
-describe("concurrent requests", () => {
-  it("keeps 20 concurrent greet calls apart", async () => {
-    const names = Array.from({ length: 20 }, (_, i) => `Customer ${i + 1}`);
+// Each call below is a separate request with a freshly built server, so a note
+// can only survive from one call to the next if it is stored in KV.
+describe("notes in KV", () => {
+  it("creates, lists, reads and deletes a note across separate requests", async () => {
+    const created = await callTool("create_note", {
+      title: "Call back Hamid Traders",
+      body: "They asked for a new price list before Friday.",
+      category: "customer",
+    });
+    expect(created.isError).not.toBe(true);
+    const id = created.structuredContent?.id as string;
+    expect(id).toMatch(/^customer_/);
+    expect(created.content[0]?.text).toContain(id);
+
+    const listed = await callTool("list_notes", { category: "customer" });
+    const notes = listed.structuredContent?.notes as { id: string }[];
+    expect(notes.map((n) => n.id)).toContain(id);
+
+    // The category filter works: an order list doesn't include a customer note.
+    const orders = await callTool("list_notes", { category: "order" });
+    expect((orders.structuredContent?.notes as { id: string }[]).map((n) => n.id)).not.toContain(id);
+
+    const read = await callTool("get_note", { id });
+    expect(read.structuredContent?.body).toBe("They asked for a new price list before Friday.");
+
+    const deleted = await callTool("delete_note", { id });
+    expect(deleted.isError).not.toBe(true);
+
+    // Gone, and the error tells the model how to recover.
+    const missing = await callTool("get_note", { id });
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]?.text).toContain("list_notes");
+  });
+
+  it("keeps 20 concurrent creates apart", async () => {
+    const titles = Array.from({ length: 20 }, (_, i) => `Order note ${i + 1}`);
 
     // Fire all 20 at once, so any state shared between requests would show up.
-    const replies = await Promise.all(names.map((name, i) => callTool("greet", { name }, i + 1)));
+    const replies = await Promise.all(
+      titles.map((title) => callTool("create_note", { title, body: `Body of ${title}.`, category: "order" })),
+    );
 
-    replies.forEach((reply, i) => {
-      const name = names[i]!;
-      expect(reply.id).toBe(i + 1);
-      expect(reply.result.isError).not.toBe(true);
-      // Both the text and the structured result must carry this call's own name.
-      expect(reply.result.content[0]?.text).toContain(`Hello, ${name}!`);
-      expect(reply.result.structuredContent.greeting).toContain(`Hello, ${name}!`);
-      // And no other caller's name may leak in. ("Customer 1" is a prefix of
-      // "Customer 10", so compare with the trailing "!".)
-      for (const other of names) {
-        if (other !== name) {
-          expect(reply.result.structuredContent.greeting).not.toContain(`${other}!`);
-        }
-      }
-    });
+    const ids = replies.map((r) => r.structuredContent?.id as string);
+    expect(new Set(ids).size).toBe(20);
+    // Each note holds its own call's title, no other caller's.
+    for (const [i, id] of ids.entries()) {
+      const read = await callTool("get_note", { id });
+      expect(read.structuredContent?.title).toBe(titles[i]);
+    }
+  });
+
+  it("rejects input that breaks the schema", async () => {
+    const reply = await callTool("create_note", { title: "", body: "x", category: "invoice" });
+    expect(reply.isError).toBe(true);
   });
 });
