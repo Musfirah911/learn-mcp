@@ -1,4 +1,5 @@
 import { exports } from "cloudflare:workers";
+import { signInWithOAuth } from "./oauth";
 
 // Every 2026-07-28 request describes itself: no initialize, no session.
 export const PROTOCOL_VERSION = "2026-07-28";
@@ -13,6 +14,14 @@ export type RpcError = { code: number; message: string; data?: unknown };
 
 let nextId = 1;
 
+// /mcp needs a token now. Each test file has its own database, so each file
+// signs its default user in once, through the real OAuth flow, and reuses it.
+let defaultToken: Promise<string> | undefined;
+export function defaultAccessToken(): Promise<string> {
+  defaultToken ??= signInWithOAuth("tester@example.com").then((u) => u.accessToken);
+  return defaultToken;
+}
+
 /**
  * Sends one JSON-RPC request to the Worker's own fetch handler and returns the
  * whole reply, result or error. `name` goes in the Mcp-Name header: the tool
@@ -22,10 +31,13 @@ export async function rpcReply<T>(
   method: string,
   params: Record<string, unknown>,
   name?: string,
+  accessToken?: string,
 ): Promise<{ result?: T; error?: RpcError }> {
+  const token = accessToken ?? (await defaultAccessToken());
   const response = await exports.default.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
+      Authorization: `Bearer ${token}`,
       // Calling the Worker directly skips the network, so nothing adds a Host
       // header. The handler requires one (it blocks DNS-rebinding attacks), so
       // send it the way a real client on localhost would.
