@@ -66,20 +66,41 @@ export async function createNote(
   return note;
 }
 
-/** Returns the note, or null if there is none with that ID. */
-export async function getNote(kv: KVNamespace, id: string): Promise<Note | null> {
-  const raw = await kv.get(keyFor(id), "json");
-  if (raw === null) return null;
+/**
+ * The result of looking a note up. "unreadable" means the key exists but its
+ * value doesn't match the note schema (written by an older version, or by hand),
+ * which the tools report differently from a note that isn't there at all.
+ */
+export type NoteLookup =
+  | { status: "found"; note: Note }
+  | { status: "missing" }
+  | { status: "unreadable" };
+
+export async function getNote(kv: KVNamespace, id: string): Promise<NoteLookup> {
+  const raw = await kv.get(keyFor(id), "text");
+  if (raw === null) return { status: "missing" };
   // Check what came out of storage too: it is data from outside this request.
-  return noteSchema.parse(raw);
+  // safeParse, not parse, so bad data becomes a status rather than a thrown dump.
+  try {
+    const parsed = noteSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? { status: "found", note: parsed.data } : { status: "unreadable" };
+  } catch {
+    return { status: "unreadable" }; // not even valid JSON
+  }
 }
 
-/** Deletes the note and returns what it was, or null if there was none. */
-export async function deleteNote(kv: KVNamespace, id: string): Promise<Note | null> {
-  const note = await getNote(kv, id);
-  if (note === null) return null;
+/**
+ * Deletes the note. An unreadable note is still deleted, so bad data can always
+ * be cleaned up; its title is then unknown (null).
+ */
+export async function deleteNote(
+  kv: KVNamespace,
+  id: string,
+): Promise<{ status: "deleted"; title: string | null } | { status: "missing" }> {
+  const lookup = await getNote(kv, id);
+  if (lookup.status === "missing") return { status: "missing" };
   await kv.delete(keyFor(id));
-  return note;
+  return { status: "deleted", title: lookup.status === "found" ? lookup.note.title : null };
 }
 
 export async function listNotes(

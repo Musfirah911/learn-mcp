@@ -1,11 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { deleteNote, noteIdSchema } from "../notes/store";
+import { toolError, withStorage } from "./errors";
 
 const inputSchema = z.object({ id: noteIdSchema });
 const outputSchema = z.object({
   id: z.string().describe("The ID of the note that was deleted."),
-  title: z.string().describe("The title of the note that was deleted."),
+  title: z
+    .string()
+    .nullable()
+    .describe("The title of the note that was deleted, or null if its stored data was damaged."),
 });
 
 export function registerDeleteNote(server: McpServer, env: Env): void {
@@ -25,23 +29,23 @@ export function registerDeleteNote(server: McpServer, env: Env): void {
       },
     },
     async ({ id }) => {
-      const deleted = await deleteNote(env.NOTES, id);
+      const result = await withStorage(
+        "delete_note",
+        "The note may or may not have been deleted: call get_note with this ID to check before trying again.",
+        () => deleteNote(env.NOTES, id),
+      );
+      if ("isError" in result) return result;
 
-      if (deleted === null) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `No note has the ID "${id}", so nothing was deleted. It may already be gone. Call list_notes to see the notes that exist.`,
-            },
-          ],
-        };
+      if (result.status === "missing") {
+        return toolError(
+          `No note has the ID "${id}", so nothing was deleted. It may already be gone, or the ID may be mistyped. Call list_notes to see the notes that exist.`,
+        );
       }
 
-      const output = { id: deleted.id, title: deleted.title };
+      const output = { id, title: result.title };
+      const what = result.title === null ? `the damaged note ${id}` : `note "${result.title}" (ID ${id})`;
       return {
-        content: [{ type: "text", text: `Deleted note "${deleted.title}" (ID ${deleted.id}).` }],
+        content: [{ type: "text", text: `Deleted ${what}.` }],
         structuredContent: output,
       };
     },

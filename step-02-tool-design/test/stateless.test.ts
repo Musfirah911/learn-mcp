@@ -1,5 +1,5 @@
-import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vitest";
 
 // Every 2026-07-28 request describes itself: no initialize, no session.
 const PROTOCOL_VERSION = "2026-07-28";
@@ -147,8 +147,81 @@ describe("notes in KV", () => {
     }
   });
 
-  it("rejects input that breaks the schema", async () => {
+});
+
+// Every failure must come back as an isError result whose text says what to do
+// next, never a thrown error or an internal dump.
+describe("errors the model can act on", () => {
+  const text = (r: ToolResult) => r.content[0]?.text ?? "";
+
+  it("explains how to fix input that breaks the schema", async () => {
     const reply = await callTool("create_note", { title: "", body: "x", category: "invoice" });
     expect(reply.isError).toBe(true);
+    expect(text(reply)).toContain("give the note a short title");
+    expect(text(reply)).toContain("Use general if none fits");
+
+    const tooMany = await callTool("list_notes", { limit: 500 });
+    expect(tooMany.isError).toBe(true);
+    expect(text(tooMany)).toContain("use cursor");
+
+    const badId = await callTool("get_note", { id: "note 42" });
+    expect(badId.isError).toBe(true);
+    expect(text(badId)).toContain("get them from list_notes");
+  });
+
+  it("points to list_notes when a note doesn't exist", async () => {
+    const id = "supplier_00000000-0000-4000-8000-000000000000";
+    for (const tool of ["get_note", "delete_note"]) {
+      const reply = await callTool(tool, { id });
+      expect(reply.isError).toBe(true);
+      expect(text(reply)).toContain("list_notes");
+    }
+  });
+
+  it("reports a damaged note clearly, and can still delete it", async () => {
+    const id = "general_11111111-1111-4111-8111-111111111111";
+    await env.NOTES.put(`note:${id}`, '{"not":"a note"}');
+
+    const read = await callTool("get_note", { id });
+    expect(read.isError).toBe(true);
+    expect(text(read)).toContain("damaged");
+    expect(text(read)).not.toContain("invalid_type"); // no raw Zod dump
+
+    const deleted = await callTool("delete_note", { id });
+    expect(deleted.isError).not.toBe(true);
+    expect(deleted.structuredContent).toEqual({ id, title: null });
+    expect(await env.NOTES.get(`note:${id}`)).toBeNull();
+  });
+
+  it("hides a storage outage's internal error and says what to do", async () => {
+    // Simulate KV failing. The test and the Worker share the same env object.
+    const getSpy = vi.spyOn(env.NOTES, "get").mockRejectedValue(new Error("KV GET failed: 500 internal"));
+    const putSpy = vi.spyOn(env.NOTES, "put").mockRejectedValue(new Error("KV PUT failed: 500 internal"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {}); // keep test output quiet
+    try {
+      const read = await callTool("get_note", { id: "order_22222222-2222-4222-8222-222222222222" });
+      expect(read.isError).toBe(true);
+      expect(text(read)).toContain("Try again");
+      expect(text(read)).not.toContain("500 internal");
+
+      // create_note isn't idempotent, so it must say to check before retrying.
+      const create = await callTool("create_note", { title: "Outage", body: "x" });
+      expect(create.isError).toBe(true);
+      expect(text(create)).toContain("list_notes to check");
+      expect(errSpy).toHaveBeenCalled(); // the real error is logged for us
+    } finally {
+      getSpy.mockRestore();
+      putSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
+
+  it("doesn't claim there are no notes when a cursor leads nowhere", async () => {
+    await callTool("create_note", { title: "Cursor check", body: "x" });
+    const reply = await callTool("list_notes", { cursor: "not-a-real-cursor" });
+    // Local KV returns an empty page; production KV may reject the cursor.
+    // Either way the model is told to start again without a cursor.
+    expect(text(reply)).toContain("without cursor");
+    expect(text(reply)).not.toBe("No notes found.");
   });
 });
