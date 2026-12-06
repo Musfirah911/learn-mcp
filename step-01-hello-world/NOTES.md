@@ -37,10 +37,10 @@ Run every command from inside `step-01-hello-world/`.
 
 ## Practice questions
 
-Practice: 1C, 2D, 3A, 4C, 5A, 6C, 7B, 8D, 9B, 10C
+Practice: 1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C
 
 ## Reflection
 
 What I learned: A remote MCP server is just a URL ending in /mcp. The same link worked in both Claude and ChatGPT, and the server must be built fresh for every request so users never share data.
-What was hard and how I got past it: Connecting to Claude failed because I used the wrong subdomain. Watching the requests with wrangler tail and checking the exact URL fixed it.
+What was hard and how I got past it: Connecting to Claude failed because I used the wrong subdomain (mireal instead of mirealliora). Watching the requests with wrangler tail and checking the exact URL fixed it.
 What I will learn next on my own: How to add a login in step 04, and how to write a test that proves one user's data never leaks to another.

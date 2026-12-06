@@ -79,7 +79,7 @@ The question for each feature is who should decide when it is used: the **model*
 
 ### Practice questions
 
-Answers: 1D, 2A, 3B, 4C, 5D, 6A, 7B, 8C, 9D, 10B
+Practice: 1 D, 2 A, 3 B, 4 C, 5 D, 6 A, 7 B, 8 C, 9 D, 10 B
 
 ### Reflection
 
