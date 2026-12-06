@@ -1,4 +1,4 @@
-(Add this step's live /mcp URL here, on the first line, after you deploy.)
+https://learn-mcp-step-03.mirealliora.workers.dev/mcp
 
 ## Watching the list-changed notification
 
@@ -76,3 +76,13 @@ The question for each feature is who should decide when it is used: the **model*
 4. **`delete_note` should stay a tool, but confirm with the user first.** The annotation only asks the host to confirm. Step 16 adds a real confirmation through elicitation, so the server itself makes sure.
 5. **Removed `src/tools/bad/manage.ts` from step 3 (done).** It was step 2's deliberately bad tool, kept for the comparison in step 2's `TOOL-DESIGN.md`. That file wasn't copied, so in step 3 its comment pointed to a file that doesn't exist, and since it was never registered it was dead code. Step 2 keeps its copy for grading.
 6. **Nothing needs to move from a tool into a resource.** Every tool either changes data or needs arguments the model chooses, which is what tools are for.
+
+### Practice questions
+
+Answers: 1D, 2A, 3B, 4C, 5D, 6A, 7B, 8C, 9D, 10B
+
+### Reflection
+
+What I learned: The three MCP primitives are chosen by different parties: the model picks tools, the app or user attaches resources, and the user runs prompts. So the same notes can be offered all three ways for different reasons.
+What was hard: My notes had categories instead of tags, and the deploy was blocked by my permission settings. I decided to treat tag as category, and I ran the deploy myself from Claude Code with "!".
+What I'll learn next: How skills over MCP work and why they have replaced prompts for reusable procedures, so I'm ready for step 10.
