@@ -15,7 +15,9 @@ export const noteUri = (id: string) => `note://${id}`;
 
 export function registerNoteResources(server: McpServer, env: Env): void {
   const template = new ResourceTemplate("note://{id}", {
-    // resources/list: one entry per note, newest first.
+    // resources/list: one entry per note, from one KV page. KV lists keys in ID
+    // order, so past LIST_LIMIT notes this is the first page by ID, not the
+    // newest notes; listNotes sorts only within the page.
     list: async () => {
       const { notes } = await readOrFail("list the notes", () => listNotes(env.NOTES, { limit: LIST_LIMIT }));
       return {
