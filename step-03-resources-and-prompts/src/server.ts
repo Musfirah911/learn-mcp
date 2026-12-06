@@ -5,6 +5,7 @@ import { registerDeleteNote } from "./tools/delete-note";
 import { registerGetNote } from "./tools/get-note";
 import { registerListNotes } from "./tools/list-notes";
 import { registerNoteResources } from "./resources/notes";
+import { registerSummarizeNotes } from "./prompts/summarize-notes";
 
 /**
  * Builds a brand-new MCP server for one request.
@@ -33,6 +34,7 @@ export function createServer(notesChanged: () => void): McpServer {
   registerDeleteNote(server, env, notesChanged);
 
   registerNoteResources(server, env);
+  registerSummarizeNotes(server);
 
   return server;
 }
