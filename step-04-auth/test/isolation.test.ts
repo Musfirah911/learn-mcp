@@ -87,3 +87,64 @@ describe("list_company_members is for admins only", () => {
     expect(result.structuredContent).toBeUndefined();
   });
 });
+
+describe("autocomplete never suggests another user's note IDs", () => {
+  it("completes only the caller's own IDs", async () => {
+    const complete = (user: SignedInUser) =>
+      rpcReply<{ completion: { values: string[] } }>(
+        "completion/complete",
+        { ref: { type: "ref/resource", uri: "note://{id}" }, argument: { name: "id", value: "supplier_" } },
+        undefined,
+        user.accessToken,
+      );
+
+    expect((await complete(alice)).result?.completion.values).toContain(aliceNoteId);
+    const bobs = await complete(bob);
+    expect(bobs.result?.completion.values ?? []).not.toContain(aliceNoteId);
+    expect(bobs.result?.completion.values ?? []).toEqual([]);
+  });
+});
+
+describe("two users in the same company", () => {
+  let carol: SignedInUser;
+
+  beforeAll(async () => {
+    // Carol signs up (getting a personal company), then her only membership is
+    // moved into Alice's company as a member, and she connects again.
+    const first = await signInWithOAuth("carol@example.com");
+    await testEnv.AUTH_DB
+      .prepare(`UPDATE "member" SET "organizationId" = ?, "role" = 'member' WHERE "userId" = ?`)
+      .bind(await orgIdOf(alice.userId), first.userId)
+      .run();
+    carol = await signInWithOAuth("carol@example.com");
+  });
+
+  it("puts Carol's token in Alice's company", async () => {
+    const payload = JSON.parse(atob(carol.accessToken.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
+    expect(payload.org_id).toBe(await orgIdOf(alice.userId));
+  });
+
+  it("still keeps notes per user inside one company", async () => {
+    const read = await callAs(carol, "get_note", { id: aliceNoteId });
+    expect(read.isError).toBe(true);
+    expect(read.content[0]?.text).not.toContain("Lahore");
+
+    const list = await callAs(carol, "list_notes");
+    expect((list.structuredContent as { notes: unknown[] }).notes).toEqual([]);
+
+    expect((await callAs(carol, "delete_note", { id: aliceNoteId })).isError).toBe(true);
+    expect((await callAs(alice, "get_note", { id: aliceNoteId })).isError).toBeFalsy();
+  });
+
+  it("shows both of them to the admin, and refuses the member", async () => {
+    const admin = await callAs(alice, "list_company_members");
+    const members = (admin.structuredContent as { members: { email: string; role: string }[] }).members;
+    expect(members).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ email: "alice@example.com", role: "admin" }),
+        expect.objectContaining({ email: "carol@example.com", role: "member" }),
+      ]),
+    );
+    expect((await callAs(carol, "list_company_members")).isError).toBe(true);
+  });
+});

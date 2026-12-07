@@ -22,8 +22,7 @@ https://learn-mcp-step-04.mirealliora.workers.dev/mcp
 
 ## Known gaps (for prompt 8)
 
-- No autocomplete isolation test.
-- No test with two users in the same company.
+Both gaps are now covered by tests in prompt 8.
 
 ## Project defence
 

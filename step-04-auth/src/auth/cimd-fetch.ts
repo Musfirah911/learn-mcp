@@ -15,8 +15,8 @@ import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
  *      private or internal addresses of ours (we have none to reach anyway).
  *   2. Only HTTPS URLs on public host names are fetched: no IP literals, no
  *      localhost, no credentials in the URL.
- *   3. Redirects are never followed. A 301, 302, 303, 307 or 308 is returned
- *      as is, and Better Auth rejects it. A 304 Not Modified is let through,
+ *   3. Redirects are never followed. A 301, 302, 303, 307 or 308 is refused
+ *      here with an error (Better Auth would reject it too). A 304 Not Modified is let through,
  *      because Better Auth revalidates a cached document with If-None-Match.
  * On top of this, auth.ts only allows metadata documents from the AI apps we
  * trust (CIMD_ALLOWED_HOSTS), so in practice we fetch from a short list.
@@ -34,15 +34,28 @@ export const fetchClientMetadataResource: ClientMetadataResourceFetch = async (i
     ? AbortSignal.any([init.signal, AbortSignal.timeout(5_000)])
     : AbortSignal.timeout(5_000);
 
-  return fetch(request, { redirect: "manual", signal });
+  const response = await fetch(request, { redirect: "manual", signal });
+
+  // Refuse redirects here, not only in Better Auth: a redirect could point the
+  // next hop anywhere, so we never hand one on. 304 is not a redirect: it is the
+  // answer to Better Auth's If-None-Match revalidation, so it passes through.
+  if (REDIRECT_STATUSES.has(response.status)) {
+    await response.body?.cancel();
+    throw new Error(`Client metadata at ${url.origin} answered a ${response.status} redirect; redirects are not followed.`);
+  }
+  return response;
 };
+
+/** Redirect statuses. 304 Not Modified is deliberately not in this list. */
+export const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 /** HTTPS only, a host name (not an IP address or localhost), no user:password@. */
 export function isFetchableUrl(url: URL): boolean {
   if (url.protocol !== "https:") return false;
   if (url.username || url.password) return false;
 
-  const host = url.hostname.toLowerCase();
+  // Drop one trailing dot: "localhost." is still localhost.
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost" || host.endsWith(".localhost")) return false;
   // IPv6 literals appear in brackets; IPv4 literals are all digits and dots.
   if (host.startsWith("[") || /^[\d.]+$/.test(host)) return false;
@@ -57,7 +70,10 @@ export function isFetchableUrl(url: URL): boolean {
 export function isAllowedMetadataHost(clientIdUrl: string, allowedHosts: string): boolean {
   let host: string;
   try {
-    host = new URL(clientIdUrl).hostname.toLowerCase();
+    const url = new URL(clientIdUrl);
+    // A client_id must be an https URL; anything else is refused before the host check.
+    if (url.protocol !== "https:") return false;
+    host = url.hostname.toLowerCase().replace(/\.$/, "");
   } catch {
     return false;
   }
