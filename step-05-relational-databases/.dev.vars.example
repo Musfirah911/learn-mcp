@@ -1,0 +1,10 @@
+# Local secrets for `npm run dev` go in .dev.vars (git-ignored), never in this file.
+# Copy this file to .dev.vars and replace the placeholder.
+
+# Signs cookies and encrypts the JWT signing keys. Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# The deployed Worker gets its own with `npx wrangler secret put BETTER_AUTH_SECRET`.
+BETTER_AUTH_SECRET=replace-with-a-random-32-byte-secret
+
+# Overrides the deployed URL in wrangler.jsonc while running locally.
+BETTER_AUTH_URL=http://localhost:8787

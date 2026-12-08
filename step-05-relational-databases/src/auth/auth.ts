@@ -1,0 +1,181 @@
+import type { DatabaseSync } from "node:sqlite";
+import { betterAuth } from "better-auth";
+import { jwt, organization } from "better-auth/plugins";
+import { cimd } from "@better-auth/cimd";
+import { mcp } from "@better-auth/mcp";
+import { fetchClientMetadataResource, isAllowedMetadataHost } from "./cimd-fetch";
+
+/**
+ * What the auth module needs from the Worker's environment. It is a plain
+ * object rather than `Env`, and this file never imports `cloudflare:workers`,
+ * so Better Auth's CLI (`npx auth generate`) can load the same plugin list in
+ * Node to generate the database schema.
+ */
+export type AuthEnv = {
+  /** D1 sign-in database. Undefined only when the CLI loads this file. */
+  AUTH_DB?: D1Database;
+  /** Signs cookies and encrypts the JWT signing keys stored in D1. A secret. */
+  BETTER_AUTH_SECRET: string;
+  /** This Worker's public origin, such as https://learn-mcp-step-05.<you>.workers.dev */
+  BETTER_AUTH_URL: string;
+  /** Hosts whose Client ID Metadata Documents we accept, comma-separated. */
+  CIMD_ALLOWED_HOSTS: string;
+};
+
+/** The MCP endpoint is the protected resource that tokens are issued for. */
+export const mcpResource = (env: Pick<AuthEnv, "BETTER_AUTH_URL">): string =>
+  `${env.BETTER_AUTH_URL}/mcp`;
+
+/** The custom claim in the access token that names the chosen company. */
+export const ORG_CLAIM = "org_id";
+
+/** The scopes the server knows. offline_access lets clients get refresh tokens. */
+const SCOPES = ["openid", "profile", "email", "offline_access"];
+
+/**
+ * Builds Better Auth for one request.
+ *
+ * Called per request from the Worker, never cached at module level: the
+ * instance is cheap to build, and building it per request means no request can
+ * ever see another's state.
+ */
+export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
+  const db = env.AUTH_DB;
+
+  const auth = betterAuth({
+    // The D1 binding itself: Better Auth recognises a D1Database and uses SQLite SQL.
+    // Only the schema CLI passes schemaDatabase, an empty in-memory SQLite to diff against.
+    database: schemaDatabase ?? db,
+    // Signs session cookies and the signed OAuth query, and encrypts private JWT keys.
+    secret: env.BETTER_AUTH_SECRET,
+    // Public origin, used for redirects, the token issuer and the metadata URLs.
+    baseURL: env.BETTER_AUTH_URL,
+    // Better Auth's own API lives under /api/auth (the default, written out for clarity).
+    basePath: "/api/auth",
+
+    // Users sign in with email and password, so there are no social login apps
+    // or extra secrets. autoSignIn signs a new user in straight after sign-up.
+    emailAndPassword: { enabled: true, autoSignIn: true },
+
+    databaseHooks: {
+      user: {
+        create: {
+          // Every user belongs to a company: the first sign-up creates a
+          // personal company with the new user as its admin.
+          after: async (user): Promise<void> => {
+            await auth.api.createOrganization({
+              body: {
+                name: `${user.name || user.email}'s company`,
+                // Slugs must be unique, and the user ID already is.
+                slug: `personal-${user.id.toLowerCase()}`,
+                userId: user.id,
+              },
+            });
+          },
+        },
+      },
+    },
+
+    plugins: [
+      // Companies (tenants), members and roles. Roles built in are owner, admin
+      // and member; we use admin and member only, so the creator gets admin.
+      organization({ creatorRole: "admin" }),
+
+      // Issues access tokens as signed JWTs (keys stored in D1, encrypted with
+      // the secret) and publishes the public keys at /api/auth/jwks, so the
+      // /mcp guard can verify a token without a database lookup.
+      jwt(),
+
+      // The OAuth 2.1 authorization server for MCP. It is built on Better
+      // Auth's oauthProvider(), so we never add oauthProvider() as well.
+      mcp({
+        // RFC 8707 resource: every token is audience-bound to our /mcp URL, and
+        // this is published in /.well-known/oauth-protected-resource.
+        resource: mcpResource(env),
+        // Our own pages, in src/auth/pages.ts.
+        loginPage: "/sign-in",
+        consentPage: "/consent",
+        scopes: SCOPES,
+
+        // Dynamic Client Registration: the spec's deprecated fallback for
+        // clients that don't support CIMD yet (the MCP Inspector, older
+        // clients). Open registration is what DCR means for MCP: a client
+        // registers itself before any user has signed in. A registered client
+        // still gets nothing until a user signs in and consents.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+
+        // Redirect URIs must be https. The one exception: while this server
+        // runs on localhost (`npm run dev`), allow http://localhost and
+        // 127.0.0.1 so the MCP Inspector can sign in locally. The deployed
+        // Worker has an https BETTER_AUTH_URL, so this never applies there.
+        allowInsecureRedirectUri: (url) =>
+          isLoopback(new URL(env.BETTER_AUTH_URL)) && isLoopback(url),
+
+        // After sign-in and before consent, the user picks which company this
+        // connection is for. The choice is stored as the consent's referenceId
+        // and put into the token by customAccessTokenClaims below.
+        postLogin: {
+          page: "/select-company",
+          shouldRedirect: async ({ user, session, isContinuation }) => {
+            const orgIds = await membershipOrgIds(db, user.id);
+            if (orgIds.length === 1) return false; // only one company: no question to ask
+            if (!isContinuation) return true;
+            // The client sends "continue", so check the choice is real.
+            return !orgIds.includes(activeOrgId(session) ?? "");
+          },
+          consentReferenceId: async ({ user, session }) => {
+            const orgIds = await membershipOrgIds(db, user.id);
+            const chosen = orgIds.length === 1 ? orgIds[0] : activeOrgId(session);
+            if (!chosen || !orgIds.includes(chosen)) {
+              throw new Error("Pick a company you belong to before connecting.");
+            }
+            return chosen;
+          },
+        },
+
+        // Puts the chosen company into every access token as org_id. The /mcp
+        // guard still re-checks membership and role on every request, so a
+        // removed user loses access at once even with a valid token.
+        customAccessTokenClaims: ({ referenceId }) =>
+          referenceId ? { [ORG_CLAIM]: referenceId } : {},
+      }),
+
+      // Client ID Metadata Documents: the preferred way, in MCP 2026-07-28, for
+      // an AI app to identify itself. Its client_id is an HTTPS URL that we fetch.
+      cimd({
+        fetchClientMetadataResource,
+        // Apply the MCP 2026-07-28 rules: client_name and redirect_uris required.
+        metadataProfile: "mcp-2026-07-28",
+        // Fetch documents only from the AI apps we trust (see wrangler.jsonc).
+        isMetadataDocumentUrlAllowed: (clientIdUrl) =>
+          isAllowedMetadataHost(clientIdUrl, env.CIMD_ALLOWED_HOSTS),
+      }),
+    ],
+  });
+
+  return auth;
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+/** True for http://localhost and http://127.0.0.1 (any port). */
+function isLoopback(url: URL): boolean {
+  return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+}
+
+/** The organization plugin keeps the selected company on the session. */
+function activeOrgId(session: Record<string, unknown>): string | undefined {
+  const id = session["activeOrganizationId"];
+  return typeof id === "string" && id ? id : undefined;
+}
+
+/** The IDs of every company the user is a member of, read fresh from D1. */
+async function membershipOrgIds(db: D1Database | undefined, userId: string): Promise<string[]> {
+  if (!db) return [];
+  const { results } = await db
+    .prepare(`SELECT "organizationId" FROM "member" WHERE "userId" = ?`)
+    .bind(userId)
+    .all<{ organizationId: string }>();
+  return results.map((row) => row.organizationId);
+}
