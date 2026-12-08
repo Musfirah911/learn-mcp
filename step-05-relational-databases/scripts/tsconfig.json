@@ -9,6 +9,7 @@
   },
   "include": [
     "./neon-migrate.ts",
+    "./neon-seed.ts",
     "../db/**/*.ts",
     "../test/global/**/*.ts",
     "../test/provided-context.d.ts"

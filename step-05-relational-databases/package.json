@@ -12,7 +12,10 @@
     "db:migrate:local": "wrangler d1 migrations apply learn-mcp-step-05-auth --local",
     "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-05-auth --remote",
     "neon:migrate": "node --env-file=.env scripts/neon-migrate.ts",
-    "neon:status": "node --env-file=.env scripts/neon-migrate.ts --status"
+    "neon:status": "node --env-file=.env scripts/neon-migrate.ts --status",
+    "neon:seed": "node --env-file=.env scripts/neon-seed.ts",
+    "auth:companies:local": "wrangler d1 execute learn-mcp-step-05-auth --local --command \"SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId\"",
+    "auth:companies:remote": "wrangler d1 execute learn-mcp-step-05-auth --remote --command \"SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId\""
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
