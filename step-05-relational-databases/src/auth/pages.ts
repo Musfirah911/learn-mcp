@@ -27,7 +27,7 @@ export function renderPage(path: PagePath): Response {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${body.title} · Stockroom notes</title>
+<title>${body.title} · Stockroom sales</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f2328; }
   h1 { font-size: 1.4rem; }
@@ -85,7 +85,7 @@ const PAGES: Record<PagePath, { title: string; html: string; script: string }> =
   "/sign-in": {
     title: "Sign in",
     html: `
-<p class="muted">Sign in to connect your notes to your AI app. New here? Fill in your name too and choose “Create account”.</p>
+<p class="muted">Sign in to connect your company's sales data to your AI app. New here? Fill in your name too and choose “Create account”.</p>
 <form id="form">
   <label>Name (new accounts only) <input id="name" autocomplete="name"></label>
   <label>Email <input id="email" type="email" required autocomplete="email"></label>
@@ -139,7 +139,7 @@ document.getElementById("continue").addEventListener("click", async () => {
   "/consent": {
     title: "Allow access?",
     html: `
-<p>An AI app wants to use your notes on your behalf.</p>
+<p>An AI app wants to read your company's sales data on your behalf.</p>
 <p class="muted">App: <code id="client"></code><br>Access: <code id="scope"></code></p>
 <button type="button" id="allow">Allow</button>
 <button type="button" id="deny">Deny</button>`,

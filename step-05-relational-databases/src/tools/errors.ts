@@ -11,13 +11,14 @@ export function toolError(text: string) {
 }
 
 /**
- * For a storage failure (KV unavailable, a timeout): logs the real error for us
- * (Workers observability keeps it) and gives the model a short, safe message
- * with what to do, instead of the internal error text.
+ * For a storage failure (the database unreachable, a timeout, a failed query):
+ * logs the real error for us (Workers observability keeps it) and gives the
+ * model a short, safe message with what to do, instead of the internal error
+ * text, which could reveal table names or SQL.
  */
 export function storageError(tool: string, error: unknown, nextStep: string) {
   console.error(JSON.stringify({ tool, event: "storage_error", message: String(error) }));
-  return toolError(`The notes store couldn't be reached, so ${tool} didn't finish. ${nextStep}`);
+  return toolError(`The database couldn't be reached, so ${tool} didn't finish. ${nextStep}`);
 }
 
 /** Runs a storage call, turning a thrown error into storageError's result. */

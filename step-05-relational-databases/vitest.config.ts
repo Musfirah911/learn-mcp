@@ -19,16 +19,24 @@ export default defineConfig(async () => {
             // tests call http://localhost/mcp, so that is the token audience.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
             BETTER_AUTH_URL: "http://localhost",
+            // Never your dev or step-05 branch. test/setup.ts replaces this with
+            // the test run's own Neon database; .invalid can never connect.
+            DATABASE_URL: "postgresql://not-set@database-url-set-by-test-setup.invalid/none",
           },
         },
       }),
     ],
     test: {
+      // Once per run, in Node: makes a Neon branch for this run, migrates it,
+      // and deletes it at the end (test/global/neon-setup.ts).
+      globalSetup: ["./test/global/neon-setup.ts"],
       setupFiles: ["./test/setup.ts"],
       // The first request in each test file starts a fresh Workers runtime and
       // loads the whole bundle, Better Auth included, which can take over the
       // default 5 seconds on a cold start. Later requests take milliseconds.
       testTimeout: 30_000,
+      // Making a Neon branch and waking its compute takes a little while.
+      hookTimeout: 120_000,
     },
   };
 });

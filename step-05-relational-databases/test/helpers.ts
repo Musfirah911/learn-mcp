@@ -1,5 +1,4 @@
 import { env, exports } from "cloudflare:workers";
-import { ownerPrefix } from "../src/notes/store";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // Every 2026-07-28 request describes itself: no initialize, no session.
@@ -34,23 +33,17 @@ export async function orgIdOf(userId: string): Promise<string> {
   return row.organizationId;
 }
 
-/** The KV key of the default user's note, for tests that plant data directly. */
-export async function defaultUserNoteKey(noteId: string): Promise<string> {
-  const { userId } = await getDefaultUser();
-  return `${ownerPrefix({ orgId: await orgIdOf(userId), userId })}${noteId}`;
-}
-
 /**
  * Sends one JSON-RPC request to the Worker's own fetch handler and returns the
- * whole reply, result or error. `name` goes in the Mcp-Name header: the tool
- * name for tools/call, the URI for resources/read, the prompt for prompts/get.
+ * HTTP status and the parsed reply, whatever the status. Use it when a test
+ * expects an error the server answers with a non-200 status.
  */
-export async function rpcReply<T>(
+export async function postRpc<T>(
   method: string,
   params: Record<string, unknown>,
   name?: string,
   accessToken?: string,
-): Promise<{ result?: T; error?: RpcError }> {
+): Promise<{ status: number; body: { result?: T; error?: RpcError } }> {
   const token = accessToken ?? (await defaultAccessToken());
   const response = await exports.default.fetch("http://localhost/mcp", {
     method: "POST",
@@ -82,11 +75,33 @@ export async function rpcReply<T>(
     }),
   });
 
-  // On failure, show the body: it says why the server refused the request.
-  if (response.status !== 200) {
-    throw new Error(`Expected 200, got ${response.status}: ${await response.text()}`);
+  const text = await response.text();
+  let body: { result?: T; error?: RpcError };
+  try {
+    body = JSON.parse(text) as { result?: T; error?: RpcError };
+  } catch {
+    throw new Error(`Expected a JSON-RPC reply, got ${response.status}: ${text}`);
   }
-  return (await response.json()) as { result?: T; error?: RpcError };
+  return { status: response.status, body };
+}
+
+/**
+ * Like postRpc, but requires a 200 and returns the whole reply, result or
+ * error. `name` goes in the Mcp-Name header: the tool name for tools/call, the
+ * URI for resources/read, the prompt for prompts/get.
+ */
+export async function rpcReply<T>(
+  method: string,
+  params: Record<string, unknown>,
+  name?: string,
+  accessToken?: string,
+): Promise<{ result?: T; error?: RpcError }> {
+  const { status, body } = await postRpc<T>(method, params, name, accessToken);
+  // On failure, show the body: it says why the server refused the request.
+  if (status !== 200) {
+    throw new Error(`Expected 200, got ${status}: ${JSON.stringify(body)}`);
+  }
+  return body;
 }
 
 /** Like rpcReply, but returns only the result and fails the test on an error. */

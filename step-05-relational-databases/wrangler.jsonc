@@ -13,19 +13,10 @@
 	"alias": {
 		"zod/v4": "zod"
 	},
-	// TEMPORARY, local only. The KV notes tools came over from step 4 and are replaced
-	// by Neon sales data in this step's next prompt, which removes this binding. Until
-	// then the id is a placeholder: local dev and tests use a simulated namespace, and
-	// nothing is shared with step 4's learn-mcp-step-04-notes. This Worker can't be
-	// deployed while the placeholder is here.
-	"kv_namespaces": [
-		{
-			"binding": "NOTES",
-			"id": "local-only-step-05-notes-removed-in-prompt-2"
-		}
-	],
-	// Plain settings, not secrets. BETTER_AUTH_SECRET is a secret: it goes in
-	// .dev.vars locally and `wrangler secret put` for the deployed Worker.
+	// Plain settings, not secrets. BETTER_AUTH_SECRET and DATABASE_URL (the Neon
+	// connection string for business data) are secrets: they go in .dev.vars locally
+	// and `wrangler secret put` for the deployed Worker. The KV notes from steps 2 to 4
+	// are gone, so there is no KV binding any more.
 	"vars": {
 		// This Worker's public origin: the OAuth issuer, and /mcp is the token audience.
 		// .dev.vars overrides it with http://localhost:8787 for `npm run dev`.
