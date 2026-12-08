@@ -18,16 +18,21 @@ type ListedTool = {
 
 // What hosts read before any call: the annotations drive their permission
 // prompts, so a wrong hint is a safety bug, not a cosmetic one.
-// The read-only sales tools join this list once the sales schema exists.
 describe("tool list", () => {
-  it("lists only the admin tool now that the notes tools are gone, with a title, output schema and correct hints", async () => {
+  it("lists the admin tool and the three sales tools, each with a title, output schema and read-only hints", async () => {
     const { tools } = await rpc<{ tools: ListedTool[] }>("tools/list", {});
-    expect(tools.map((t) => t.name)).toEqual(["list_company_members"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "list_company_members",
+      "describe_schema",
+      "answer_business_question",
+      "compare_designs",
+    ]);
 
-    const [tool] = tools;
-    expect(tool?.title).toBeTruthy();
-    expect(tool?.outputSchema).toBeDefined();
-    expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    for (const tool of tools) {
+      expect(tool.title, tool.name).toBeTruthy();
+      expect(tool.outputSchema, tool.name).toBeDefined();
+      expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    }
   });
 
   it("no longer offers the notes resources or prompt", async () => {

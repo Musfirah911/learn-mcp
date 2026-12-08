@@ -113,3 +113,14 @@ export async function rpc<T>(method: string, params: Record<string, unknown>, na
 
 export const callTool = (name: string, args: Record<string, unknown>) =>
   rpc<ToolResult>("tools/call", { name, arguments: args }, name);
+
+/** Calls a tool with a given access token, and fails the test on a JSON-RPC error. */
+export async function callToolAs(
+  accessToken: string,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<ToolResult> {
+  const { result, error } = await rpcReply<ToolResult>("tools/call", { name, arguments: args }, name, accessToken);
+  if (!result) throw new Error(`Expected a tool result, got ${JSON.stringify(error)}`);
+  return result;
+}

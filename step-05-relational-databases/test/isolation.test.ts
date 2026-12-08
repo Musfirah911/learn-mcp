@@ -1,10 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { copyDemoCompany } from "../db/seed";
+import { QUESTION_NAMES } from "../src/sales/questions";
+import { withTestDb } from "./db";
 import { type ToolResult, orgIdOf, rpcReply } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
-// The KV notes isolation tests left with the notes. The company-scoping tests
-// for the sales tools join this file once those tools exist.
+// Who can see what: the admin-only member list, and the sales tools, which
+// read only the caller's company (the company comes from the token, never
+// from tool input).
 
 const testEnv = env as unknown as Env;
 
@@ -84,5 +88,56 @@ describe("two users in the same company", () => {
       ]),
     );
     expect((await callAs(carol, "list_company_members")).isError).toBe(true);
+  });
+});
+
+describe("the sales tools only see the caller's company", () => {
+  // Alice's company gets the sample sales; Bob's gets nothing. Neither tool
+  // takes a company, so the only way Bob could see rows is a leak.
+  beforeAll(async () => {
+    const seeded = await withTestDb(async (db) => copyDemoCompany(db, await orgIdOf(alice.userId)));
+    expect(seeded).toMatchObject({ copied: true });
+  });
+
+  it("answers Alice's questions from her company's data", async () => {
+    const result = await callAs(alice, "answer_business_question", { question: "top_customers" });
+    expect((result.structuredContent as { rows: unknown[] }).rows.length).toBeGreaterThan(0);
+  });
+
+  // Opens a new Neon connection per call; from far away each one takes a few
+  // seconds, so this test gets more than the default 30.
+  it("gives Bob no rows from Alice's company or the demo company, for every question", async () => {
+    for (const question of QUESTION_NAMES) {
+      const result = await callAs(bob, "answer_business_question", { question });
+      const rows = (result.structuredContent as { rows: Record<string, unknown>[] }).rows;
+      if (question === "average_order_value") {
+        // An aggregate over nothing is one row of zeros and nulls.
+        expect(rows).toEqual([expect.objectContaining({ orders: 0, revenue: 0 })]);
+      } else {
+        expect(rows, question).toEqual([]);
+      }
+    }
+  }, 120_000);
+
+  it("counts only Bob's own rows in describe_schema", async () => {
+    const result = await callAs(bob, "describe_schema");
+    const tables = (result.structuredContent as { tables: { rows: number }[] }).tables;
+    expect(tables.map((t) => t.rows)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it("won't compare designs for Bob using anyone else's spreadsheet", async () => {
+    const result = await callAs(bob, "compare_designs", { question: "customers_by_city" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toMatch(/no copy of the old flat spreadsheet/);
+  });
+
+  it("ignores a company ID the model slips into the arguments", async () => {
+    const result = await callAs(bob, "answer_business_question", {
+      question: "top_customers",
+      orgId: await orgIdOf(alice.userId),
+      org_id: "org_demo",
+    });
+    const rows = (result.structuredContent as { rows: unknown[] } | undefined)?.rows ?? [];
+    expect(rows).toEqual([]);
   });
 });

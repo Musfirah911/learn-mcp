@@ -170,7 +170,7 @@ describe("the seed script's copy", () => {
     const first = await withTestDb((db) => copyDemoCompany(db, mine));
     expect(first).toEqual({
       copied: true,
-      counts: { customers: 12, categories: 6, products: 16, orders: 305, order_items: 698 },
+      counts: { customers: 12, categories: 6, products: 16, orders: 305, order_items: 698, flat_sales: 692 },
     });
     expect(await withTestDb((db) => demoCounts(db, mine))).toEqual(before);
 
@@ -178,7 +178,7 @@ describe("the seed script's copy", () => {
     expect(second).toMatchObject({ copied: false });
     expect(await withTestDb((db) => demoCounts(db, mine))).toEqual(before);
     expect(await withTestDb((db) => demoCounts(db))).toEqual(before);
-  });
+  }, 120_000); // six connections and two copies: slow from far away
 
   it("refuses to copy the demo company into itself", async () => {
     expect(await withTestDb((db) => copyDemoCompany(db, DEMO_ORG_ID))).toMatchObject({ copied: false });

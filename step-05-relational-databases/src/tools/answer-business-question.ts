@@ -1,0 +1,91 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { requireIdentity } from "../auth/identity";
+import { withDb } from "../db/client";
+import { QUESTIONS, QUESTION_NAMES, rowsAsText, runQuestion } from "../sales/questions";
+import { withStorage } from "./errors";
+import { rowSchema, yearSchema } from "./sales-inputs";
+
+/** Rankings default to a top ten and never return more than 25 rows. */
+const DEFAULT_RANKED_LIMIT = 10;
+const MAX_RANKED_LIMIT = 25;
+/** Other questions return every row up to this cap (60 months is five years). */
+const MAX_ROWS = 60;
+
+// The model chooses a question by name. There is no field that could carry
+// SQL, a table or a column, and no company field: the company is the one in
+// the verified token.
+const inputSchema = z.object({
+  question: z
+    .enum(QUESTION_NAMES)
+    .describe("Which business question to answer. Each one is a fixed, reviewed query; see the tool description."),
+  year: yearSchema,
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_RANKED_LIMIT)
+    .optional()
+    .describe(
+      `For the rankings (top_products, top_customers, largest_orders): how many to return. Default ${DEFAULT_RANKED_LIMIT}. Ignored by the other questions.`,
+    ),
+});
+
+const outputSchema = z.object({
+  question: z.enum(QUESTION_NAMES).describe("The question that was answered."),
+  title: z.string().describe("The question in plain English."),
+  year: z.number().int().nullable().describe("The year counted, or null for all time."),
+  columns: z.array(z.string()).describe("The columns of each row, in order."),
+  rows: z.array(rowSchema).describe("The answer, one row per line of the result."),
+  truncated: z.boolean().describe("True if there were more rows than were returned."),
+});
+
+const questionList = QUESTION_NAMES.map((name) => `${name} (${QUESTIONS[name].summary})`).join("; ");
+
+export function registerAnswerBusinessQuestion(server: McpServer, env: Env): void {
+  server.registerTool(
+    "answer_business_question",
+    {
+      title: "Answer a sales question",
+      description:
+        "Answers one of ten fixed questions about the user's company's sales, from the normalized sales database. " +
+        "Use it whenever the user asks about revenue, products, customers, orders, cities or prices, and pick the question that fits; " +
+        "call it more than once to combine answers. The questions: " +
+        questionList +
+        ". Optionally narrow to one year, and for rankings choose how many rows. " +
+        "It can't run other queries: if no question fits, say which of these come closest. " +
+        "To explain the tables use describe_schema; to show how the old flat spreadsheet would have answered, use compare_designs.",
+      inputSchema,
+      outputSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ question, year, limit }, ctx) => {
+      const { orgId } = requireIdentity(ctx);
+      const q = QUESTIONS[question];
+      const rowLimit = q.ranked ? (limit ?? DEFAULT_RANKED_LIMIT) : MAX_ROWS;
+      const forYear = year ?? null;
+
+      return withStorage("answer_business_question", "Try again in a moment.", async () => {
+        const { rows, truncated } = await withDb(env, (db) =>
+          runQuestion(db, question, "normalized", orgId, forYear, rowLimit),
+        );
+
+        const heading = `${q.title}${forYear === null ? ", all time" : `, ${forYear}`}:`;
+        const text =
+          rows.length === 0
+            ? `${heading} no sales data matched. ${forYear === null ? "Your company has no sales recorded yet." : "Try another year, or leave the year out for all time."}`
+            : [heading, ...rowsAsText(q.columns, rows), ...(truncated ? [`Only the first ${rows.length} rows are shown.`] : [])].join("\n");
+
+        return {
+          content: [{ type: "text" as const, text }],
+          structuredContent: { question, title: q.title, year: forYear, columns: q.columns, rows, truncated },
+        };
+      });
+    },
+  );
+}

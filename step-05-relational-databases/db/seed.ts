@@ -8,6 +8,9 @@ import type { ClientBase } from "pg";
  * own company's ID is made by Better Auth when you sign in, so no migration can
  * know it: this copy runs once per company, from scripts/neon-seed.ts.
  *
+ * It copies both designs: the 3NF tables the business questions read, and the
+ * flat spreadsheet (staging.flat_sales) that compare_designs reads beside them.
+ *
  * Every key includes org_id, so the copy keeps the demo rows' IDs and only
  * changes the company. The two companies' rows can't collide or point at each
  * other, because every primary and foreign key includes the company.
@@ -19,13 +22,13 @@ export type SeedResult =
   | { copied: true; counts: Record<SeedTable, number> }
   | { copied: false; reason: string };
 
-type SeedTable = "customers" | "categories" | "products" | "orders" | "order_items";
+type SeedTable = "customers" | "categories" | "products" | "orders" | "order_items" | "flat_sales";
 
 /** Only the client calls this needs, so a Pool or a Client both work. */
 type Queryable = Pick<ClientBase, "query">;
 
 // Parents before children, so every foreign key finds its row.
-const COPIES: { table: SeedTable; sql: string }[] = [
+const NORMALIZED_COPIES: { table: SeedTable; sql: string }[] = [
   {
     table: "customers",
     sql: `INSERT INTO public.customers (org_id, customer_id, name, email, city)
@@ -53,9 +56,21 @@ const COPIES: { table: SeedTable; sql: string }[] = [
   },
 ];
 
+// The spreadsheet, mess and all, so compare_designs has something to compare.
+const FLAT_COPY: { table: SeedTable; sql: string } = {
+  table: "flat_sales",
+  sql: `INSERT INTO staging.flat_sales
+          (row_no, org_id, order_no, order_date, customer_name, customer_email, customer_city,
+           product_name, category, unit_price, quantity, line_total)
+        SELECT row_no, $1, order_no, order_date, customer_name, customer_email, customer_city,
+               product_name, category, unit_price, quantity, line_total
+        FROM staging.flat_sales WHERE org_id = $2`,
+};
+
 /**
- * Copies the demo data into `orgId`, all or nothing. Refuses, changing
- * nothing, if the company already has sales data, so running it twice is safe.
+ * Copies the demo data into `orgId`, all or nothing. Each design is copied
+ * only if the company doesn't have it yet, so running it twice is safe, and a
+ * company seeded before the flat copy existed gets just the flat sheet.
  */
 export async function copyDemoCompany(db: Queryable, orgId: string): Promise<SeedResult> {
   const target = orgId.trim();
@@ -69,23 +84,29 @@ export async function copyDemoCompany(db: Queryable, orgId: string): Promise<See
     // the end of the transaction.
     await db.query(`SELECT pg_advisory_xact_lock(hashtext('seed:' || $1))`, [target]);
 
-    const { rows } = await db.query<{ has_data: boolean }>(
+    const { rows } = await db.query<{ has_sales: boolean; has_flat: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM public.customers WHERE org_id = $1)
-           OR EXISTS (SELECT 1 FROM public.categories WHERE org_id = $1) AS has_data`,
+           OR EXISTS (SELECT 1 FROM public.categories WHERE org_id = $1) AS has_sales,
+              EXISTS (SELECT 1 FROM staging.flat_sales WHERE org_id = $1) AS has_flat`,
       [target],
     );
-    if (rows[0]?.has_data) {
+    const hasSales = rows[0]?.has_sales ?? false;
+    const hasFlat = rows[0]?.has_flat ?? false;
+    if (hasSales && hasFlat) {
       await db.query("ROLLBACK");
       return { copied: false, reason: `Company ${target} already has sales data, so nothing was copied.` };
     }
 
-    const counts = {} as Record<SeedTable, number>;
-    for (const { table, sql } of COPIES) {
+    const counts: Record<SeedTable, number> = {
+      customers: 0, categories: 0, products: 0, orders: 0, order_items: 0, flat_sales: 0,
+    };
+    const copies = [...(hasSales ? [] : NORMALIZED_COPIES), ...(hasFlat ? [] : [FLAT_COPY])];
+    for (const { table, sql } of copies) {
       const result = await db.query(sql, [target, DEMO_ORG_ID]);
       counts[table] = result.rowCount ?? 0;
     }
-    if (counts.orders === 0) {
-      throw new Error(`The demo company has no orders. Run the migrations first (npm run neon:migrate).`);
+    if ((!hasSales && counts.orders === 0) || (!hasFlat && counts.flat_sales === 0)) {
+      throw new Error(`The demo company has no sales. Run the migrations first (npm run neon:migrate).`);
     }
 
     await db.query("COMMIT");

@@ -1,5 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerDescribeSchema } from "./tools/describe-schema";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 
 /**
@@ -14,9 +17,9 @@ import { registerListCompanyMembers } from "./tools/list-company-members";
  * Cloudflare services and secrets, not data: business data lives in Neon and
  * sign-in data in D1.
  *
- * The KV notes from steps 2 to 4 are gone. The read-only sales tools
- * (describe_schema, answer_business_question, compare_designs) are added here
- * once the sales schema exists.
+ * The KV notes from steps 2 to 4 are gone. The three sales tools are
+ * read-only and accept no SQL: the model picks a named question, and every
+ * query is fixed in src/sales/questions.ts and scoped to the caller's company.
  */
 export function createServer(): McpServer {
   const server = new McpServer({
@@ -25,6 +28,9 @@ export function createServer(): McpServer {
   });
 
   registerListCompanyMembers(server, env);
+  registerDescribeSchema(server, env);
+  registerAnswerBusinessQuestion(server, env);
+  registerCompareDesigns(server, env);
 
   return server;
 }
