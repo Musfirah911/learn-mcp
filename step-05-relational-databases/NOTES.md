@@ -1,3 +1,5 @@
+https://learn-mcp-step-05.mirealliora.workers.dev/mcp
+
 # Step 05 notes
 
 ## The flat spreadsheet and its anomalies
@@ -250,3 +252,21 @@ erDiagram
         numeric unit_price "price paid, a copy on purpose"
     }
 ```
+
+## Testing
+
+Tested against the deployed server in Claude and ChatGPT:
+
+- `claude.png`: Claude answers "revenue each month in 2025, and which month was strongest" (December, 16,682.80; year 110,438.40).
+- `claude-schema.png`: Claude explains the five tables, how they connect, and why `order_items` keeps its own `unit_price`.
+- `chatgpt.png`: ChatGPT answers the same revenue question. Its monthly figures match, but its stated yearly total (104,438.40) is wrong: the months add up to 110,438.40.
+- `chatgpt-schema.png`: ChatGPT explains the same schema.
+
+
+## Reflection
+
+What I learned: How to take a messy spreadsheet through 1NF, 2NF and 3NF so each fact is stored once, and why unit_price stays on order_items as a copy on purpose. I also learned to put the company in every key so one company's rows can never point at another's.
+
+What was hard and how I got past it: My network kept dropping connections to Neon and Cloudflare. I got past it by setting Node to use IPv4 first, re-running only the failed test file, signing in to Wrangler again, and restarting my laptop when the deploy kept timing out.
+
+What I will learn next on my own: Writing SQL joins and GROUP BY queries by hand, so I can check the SQL an agent writes instead of just trusting it.
