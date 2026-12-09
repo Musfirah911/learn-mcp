@@ -144,7 +144,7 @@ Run the migrations against the production branch, deploy, and give me prompts to
 - **A.** Keep one connection in a module-level variable and reuse it for every request in every isolate
 - **B.** Connect through Hyperdrive, which pools connections to the database for many short requests
 - **C.** Raise the database's connection limit until the errors stop, then monitor it each week
-- **D.** Retry each failed connection five times with no delay, so the request eventually gets through
+- **D.** Retry each refused connection with backoff, so requests get through once the load drops
 
 **2.** Row-level security is enabled on `orders`, but the migration role that owns the table still sees every company's rows in a test. What is missing? *Choose one.*
 
@@ -163,8 +163,8 @@ Run the migrations against the production branch, deploy, and give me prompts to
 **4.** A `list_orders` tool returns up to 5,000 rows at once. Claude truncates its answers and loses track of the user's question. Which change fits the model best? *Choose one.*
 
 - **A.** Return all rows, but as CSV text instead of JSON, so the same data takes fewer characters
-- **B.** Return the first 5,000 rows only when the user explicitly asks for everything in their message
-- **C.** Remove the tool and let users export orders from a separate web page instead of the chat
+- **B.** Return the first 5,000 rows, and the rest only when the user explicitly asks for everything
+- **C.** Keep the 5,000 rows, but add a `fields` input so the model can drop columns it doesn't need
 - **D.** Return a page of rows with a cursor and a short summary, with filters to narrow the request
 
 **5.** A `create_order` tool inserts an order and then its order lines. If a line fails, the order header stays in the database with no lines. What should the tool do? *Choose one.*
@@ -172,7 +172,7 @@ Run the migrations against the production branch, deploy, and give me prompts to
 - **A.** Insert the lines first and the header last, so that a failure leaves no header behind
 - **B.** Run the header and lines in one transaction, so they all succeed or none are saved
 - **C.** Delete orphaned headers with a nightly job that finds orders with no lines
-- **D.** Return a success message and log the failure, so the user can add the lines later
+- **D.** Catch the line error, then delete the header in the same handler before returning the error
 
 **6.** The bootcamp has learners work on their local clone, where `wrangler`, the `.dev.vars` file and their Cloudflare login live. In a Claude project, how does a thread work on that folder? *Choose one.*
 
@@ -185,7 +185,7 @@ Run the migrations against the production branch, deploy, and give me prompts to
 
 - **A.** User scope is right, because one server for every repository is simplest to keep up
 - **B.** Keep user scope, but tell the agent in each prompt which branch it is allowed to touch
-- **C.** Remove the server, and paste query results into the chat by hand whenever needed
+- **C.** Keep user scope, but give the server a read-only role on the project's main branch
 - **D.** Project scope, with a credential for this step's branch only, asking before writes
 
 **8.** Hyperdrive's query caching is on. Company A and company B run the identical query text, `SELECT * FROM orders LIMIT 20`, and B sometimes sees A's orders. What is the cause and fix? *Choose one.*
@@ -206,7 +206,7 @@ Run the migrations against the production branch, deploy, and give me prompts to
 
 - **A.** It isn't a leak, because the user still can't read the order's contents in either case
 - **B.** It reveals that another company's order exists; return the same "not found" for both
-- **C.** Both messages are too short; add the order's company name so the user knows whom to ask
+- **C.** It is a leak only if the message names the other company; keep both, and log each access denial
 - **D.** The tool should throw an exception for both cases, so the client shows a generic error
 
 ### Answers
@@ -214,25 +214,25 @@ Run the migrations against the production branch, deploy, and give me prompts to
 <details>
 <summary>Open the answers only after you have answered all ten</summary>
 
-**1. B.** Short-lived Workers need pooling, which Hyperdrive provides. (A) keeps state in memory and shares it unsafely, (C) moves the limit without fixing the pattern, and (D) adds load at the worst moment. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
+**1. B.** Short-lived Workers need pooling, which Hyperdrive provides. (A) keeps state in memory and shares it unsafely, (C) moves the limit without fixing the pattern, and (D) still opens a connection per request, so the limit is hit again at the next peak. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
 
 **2. C.** Table owners skip row-level security unless it is forced. (A) governs writes, not reads, (B) affects speed, not visibility, and (D) doesn't change the owner's bypass. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.8 What if a query forgets its company filter?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/row-level-security/)
 
 **3. A.** `set_config(..., true)` inside the tool call's transaction ends with the transaction, so a pooled connection never carries a company over. (B) and (D) misdescribe pooling, and (C) is a second guard, not the fix. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.9 What if the last call's company is still set?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/one-company-per-transaction/)
 
-**4. D.** Pages and summaries keep results inside the model's context. (A) shrinks little and stays huge, (B) still floods the context, and (C) drops the feature. *Domain 6, Prompt and Context Engineering (6.1 Context Management for Long-Running Sessions). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
+**4. D.** Pages and summaries keep results inside the model's context. (A) shrinks little and stays huge, (B) still floods the context, and (C) trims columns but still returns thousands of rows. *Domain 6, Prompt and Context Engineering (6.1 Context Management for Long-Running Sessions). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
 
-**5. B.** A transaction makes the writes atomic. (A) just moves the orphan, (C) leaves bad data visible until it runs, and (D) reports success for a failed write. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
+**5. B.** A transaction makes the writes atomic. (A) just moves the orphan, (C) leaves bad data visible until it runs, and (D) is a hand-made rollback that leaves the header behind if the delete fails or the Worker stops partway. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
 
 **6. A.** A local thread runs on the learner's machine through Remote Control, with that machine's files, tools and settings. (B) and (D) describe cloud work that can't reach the local login, and (C) is wrong because files added to Context are copies, not a live folder. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
-**7. D.** Scope tools to the project and the least access the work needs. (A) hands owner rights to every repository, (B) is a prompt, not a limit, and (C) gives up the tool instead of limiting it. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.9 Installing is a trust decision](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/installing-is-a-trust-decision/)
+**7. D.** Scope tools to the project and the least access the work needs. (A) hands owner rights to every repository, (B) is a prompt, not a limit, and (C) still reaches every repository's sessions and points at the wrong branch for the step. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.9 Installing is a trust decision](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/installing-is-a-trust-decision/)
 
 **8. C.** A cache that doesn't know the company can hand one company's result to another, so the bootcamp turns query caching off. (B), (A) and (D) misdiagnose. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
 
 **9. C.** A matrix tries the forbidden path everywhere, and planted bugs prove the test can fail. (A) tests the allowed path, (B) relies on people, and (D) finds leaks after they happen. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [19.12 How do you prove the data stays apart?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/proving-the-data-stays-apart/)
 
-**10. B.** Different answers tell an attacker which IDs belong to others. (A) ignores that existence is information, (C) leaks more, and (D) loses a recoverable error for the honest case. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
+**10. B.** Different answers tell an attacker which IDs belong to others. (A) ignores that existence is information, (C) misses that the different wording itself confirms the order exists, and (D) loses a recoverable error for the honest case. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
 
 </details>
 

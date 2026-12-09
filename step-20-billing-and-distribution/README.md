@@ -164,7 +164,7 @@ Deploy, then walk me through a test-mode purchase, hitting a limit and upgrading
 
 **5.** A costly action will start a paid job. The client supports elicitation. What should happen before the server spends money? *Choose one.*
 
-- **A.** Nothing; the user asked for it, so the server can start straight away
+- **A.** Start the job, and let the user cancel within a minute for a refund
 - **B.** A form elicitation that states the cost, with a two-call fallback
 - **C.** A message in the tool result telling the user what it cost after it ran
 - **D.** A note in the tool description telling the model to warn the user
@@ -217,7 +217,7 @@ Deploy, then walk me through a test-mode purchase, hitting a limit and upgrading
 
 **4. C.** An exact count under concurrency needs strong consistency per company. (A) can be stale, (B) can race without locking, and (D) can't change during a token's life. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [18.11 Can one company's answer reach another by accident?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/one-order-slip-per-request/)
 
-**5. B.** Confirm costs before spending, with sealed state and a fallback for other clients. (A) skips consent, (C) is too late, and (D) relies on the model. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
+**5. B.** Confirm costs before spending, with sealed state and a fallback for other clients. (A) spends first and asks after, (C) is too late, and (D) relies on the model. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
 
 **6. A.** A cloud session runs on Anthropic's machines, so it can't read the Mac's `~/.claude/skills/` folder; it loads the account's skills, and skills committed in the repo's `.claude/skills/` travel with the fork. (B) and (D) are not requirements, and (C) is false. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.1 From a prompt you repeat to a skill](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/from-a-prompt-to-a-skill/)
 

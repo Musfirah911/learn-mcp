@@ -135,12 +135,12 @@ Deploy, then give me five realistic prompts to try in Claude and ChatGPT that ch
 - **A.** Rename the tool to `remove_note`, because hosts look for the word "delete" to decide what to block
 - **B.** Set the annotations `destructiveHint: true` and `readOnlyHint: false`, so the host can ask before calling it
 - **C.** Add a sentence to the description asking the model to be careful before it deletes anything
-- **D.** Return the deleted note's full text in the result, so the user can see afterwards what was removed
+- **D.** Return the deleted note's full text and its ID in the result, so the user can see what was removed
 
 **2.** A learner sends one message in their bootcamp project: "Add the delete confirmation to step 2, and also explain what a Zod enum is." What should they most likely expect? *Choose one.*
 
 - **A.** An answer about Zod enums in the project chat, and a new thread for the step 2 change
-- **B.** One new thread that does both, because a single message always becomes a single thread
+- **B.** One new thread that does both and answers the question there, because one message becomes one thread
 - **C.** Two new threads, because the coordinator starts a new thread for every question it gets
 - **D.** A request to split the message, because a project accepts only one task per message
 
@@ -162,15 +162,15 @@ Deploy, then give me five realistic prompts to try in Claude and ChatGPT that ch
 
 - **A.** An error result stating that no note has that ID, and suggesting `list_notes` to find the right one
 - **B.** A thrown exception, so the host logs the stack trace and shows it to the user in the chat
-- **C.** A random existing note, so the user gets something useful instead of an empty answer
+- **C.** An empty success result with no notes, so the model sees that nothing matched the ID it sent
 - **D.** An HTTP 404 status on the whole MCP response, so the client knows the resource is missing
 
 **6.** A team is splitting a large `manage_notes` tool with an `action` parameter ("list", "get", "create", "delete") into separate tools. What is the strongest reason to split it? *Choose one.*
 
-- **A.** The MCP specification limits each tool to a single string parameter, so `action` breaks the protocol
+- **A.** Clients cap each tool's input schema at a few fields, so one tool with four actions soon hits the cap
 - **B.** Each tool can have its own schema and annotations, so a read-only call and a delete aren't treated alike
-- **C.** Clients charge per tool definition, so splitting one tool into four reduces the cost of each conversation
-- **D.** Separate tools run in parallel on Workers, while one tool with an `action` field must run one at a time
+- **C.** Separate tools can each cache their results in KV, which one tool with an `action` field can't do
+- **D.** Separate tools run in parallel on Workers, while one tool with an `action` field queues and runs calls one at a time
 
 **7.** A tool returns a nicely written paragraph about the user's notes, and a widget later needs the note IDs and dates from it. What should the tool return? *Choose one.*
 
@@ -183,7 +183,7 @@ Deploy, then give me five realistic prompts to try in Claude and ChatGPT that ch
 
 - **A.** Mark returned note text as data from users, not instructions, and require confirmation for destructive tools
 - **B.** Scan each note for the word "ignore" and drop any note that contains it from the results of `list_notes`
-- **C.** Tell users in the README never to store text from outsiders in their notes, because the model may obey it
+- **C.** Strip HTML and markdown from note text before returning it, so hidden instructions can't look official
 - **D.** Raise the model's effort level, so that it thinks longer and notices that the note is trying to trick it
 
 **9.** Notes are stored in Workers KV. A user creates a note in Karachi and, seconds later, a colleague's request served from London doesn't see it. The team asks whether this is a bug. What is the right answer? *Choose one.*
@@ -213,13 +213,13 @@ Deploy, then give me five realistic prompts to try in Claude and ChatGPT that ch
 
 **4. D.** Any copy of the Worker may answer the next call, so state must live in a store every copy can read, here Workers KV. (A), (B) and (C) describe behaviour Workers don't have. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
-**5. A.** A clear, recoverable error says what happened and what to do next. (B) gives the model nothing to act on, (C) returns wrong data, and (D) treats a tool result as a transport failure. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.3 What should a tool say when it fails?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/errors-that-say-what-to-do-next/)
+**5. A.** A clear, recoverable error says what happened and what to do next. (B) gives the model nothing to act on, (C) dresses the problem up as a normal answer, so the model can't tell a wrong ID from an empty notebook, and (D) treats a tool result as a transport failure. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.3 What should a tool say when it fails?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/errors-that-say-what-to-do-next/)
 
-**6. B.** With one tool, a harmless list call and a delete share one schema and one set of annotations, so the host can't treat them differently. (A), (C) and (D) are not true. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.2 How does the model pick the right tool?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/a-tool-is-its-description/)
+**6. B.** With one tool, a harmless list call and a delete share one schema and one set of annotations, so the host can't treat them differently. (A) invents a limit that neither the protocol nor the clients set, (C) is false, because caching is up to the handler, not to how tools are split, and (D) is not true either. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.2 How does the model pick the right tool?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/a-tool-is-its-description/)
 
 **7. D.** Structured content gives code something reliable to read, and the text summary keeps the answer readable. (A) builds a fragile parser, (B) makes people read JSON, and (C) drops the readable summary. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [14.4 Data models and schemas](https://agentfactory.panaversity.org/building-ai-workers/structuring-programs/data-models-and-schemas/)
 
-**8. A.** You can't stop a model from reading text, so you label it as data and limit what any instruction can make the server do. (B) is a keyword filter that's easy to bypass, (C) moves the burden to users, and (D) is not a guarantee. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
+**8. A.** You can't stop a model from reading text, so you label it as data and limit what any instruction can make the server do. (B) is a keyword filter that's easy to bypass, (C) removes formatting but leaves the plain-text instruction in place, and (D) is not a guarantee. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
 
 **9. C.** KV trades consistency for fast reads, which suits notes. (A) and (B) invent causes, and (D) is wrong, because the value does arrive everywhere, just not instantly. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 

@@ -123,22 +123,22 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 **1.** A manager asks "how did we do last quarter?". The server has a sales chart, a KPI card and an orders table. Which design lets the model build the right screen safely? *Choose one.*
 
 - **A.** Let the model write a new HTML page for each answer, so every screen is unique
-- **B.** Show all three widgets for every question, so the manager always sees everything
+- **B.** A single KPI card for every question, since it sums up the quarter best
 - **C.** A library of approved, well-described widgets the model can choose and combine
-- **D.** A menu inside the chat where the manager picks the widget before asking
+- **D.** A menu inside the chat where the manager picks and orders the widgets before asking
 
 **2.** The dashboard widget asks the server for "sales for company 42" when a user clicks a filter. What should the server do? *Choose one.*
 
 - **A.** Return company 42's sales, because the widget was rendered for that company
-- **B.** Return an error, because widgets are not allowed to call tools
+- **B.** Return company 42's sales, if the widget's request arrived through the host
 - **C.** Ask the model to confirm the company before answering the widget
-- **D.** Ignore the company in the request and use the signed-in user's company
+- **D.** Ignore the company in the request, using the signed-in user's company instead
 
 **3.** A product name like `<script>…</script>` appears in a dashboard KPI card and runs. What is the right fix in the widget? *Choose one.*
 
 - **A.** Render names as text with React, never as raw HTML
 - **B.** Escape angle brackets in names when they are saved
-- **C.** Show product IDs instead of product names on every single card
+- **C.** Limit product names to 40 characters when they are imported
 - **D.** Strip script tags from names with a regex first
 
 **4.** The dashboard works well in Claude. In ChatGPT, the model uses one widget for every question. What should the team do first? *Choose one.*
@@ -146,12 +146,12 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 - **A.** Rewrite every tool description at once to name ChatGPT's widget style
 - **B.** Switch the widgets to ChatGPT's own Apps SDK calls in that client
 - **C.** Add a note to each tool result telling ChatGPT which widget fits best
-- **D.** Run the eval prompts in ChatGPT, and fix descriptions where it fails
+- **D.** Run the eval prompts in ChatGPT, then fix descriptions where it fails
 
 **5.** A teammate wants the dashboard's order-entry widget to submit orders without any server check, because the model only shows it to managers. What is wrong? *Choose one.*
 
 - **A.** Nothing, because only managers are ever shown the widget
-- **B.** The widget should ask for the user's password before submitting
+- **B.** The widget should check the user's role in its own code before it submits
 - **C.** Visibility is not a permission; the server must check the role
 - **D.** Orders should be submitted by the model, not by a widget
 
@@ -179,7 +179,7 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 **9.** A teammate asks what the model knows about a dashboard it just showed. Which statement is right? *Choose one.*
 
 - **A.** It sees the rendered pixels and can describe them to the user
-- **B.** It knows nothing, so it can't talk about the dashboard at all
+- **B.** Only what it remembers from its own earlier answers in the chat
 - **C.** It knows everything the user clicks, as soon as it happens
 - **D.** Only what the tool result and the widget's updates tell it
 
@@ -197,13 +197,13 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 
 **1. C.** Composing from approved parts keeps the screen safe while following intent. (A) is open generation, (B) ignores intent, and (D) brings back navigation. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [20.10 Should the AI design the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/screens-the-ai-designs/)
 
-**2. D.** The company comes from the verified token, never from what the widget sends. (A) trusts the widget, (C) asks the model to authorise, and (B) is false. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.4 Who does a click act as?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/who-a-click-acts-as/)
+**2. D.** The company comes from the verified token, never from what the widget sends. (A) trusts the widget, (B) still lets the widget choose the company, and (C) asks the model to authorise. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.4 Who does a click act as?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/who-a-click-acts-as/)
 
-**3. A.** Text you didn't write is rendered as text. (B) fixes the wrong layer and changes stored data, (C) removes useful information, and (D) is a filter that misses other ways to run code, such as event attributes. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [20.7 What if the data holds page code?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/untrusted-text-on-the-screen/)
+**3. A.** Text you didn't write is rendered as text. (B) fixes the wrong layer and changes stored data, (C) still leaves room for a short script, and (D) is a filter that misses other ways to run code, such as event attributes. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [20.7 What if the data holds page code?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/untrusted-text-on-the-screen/)
 
 **4. D.** Evaluate in each client and fix what the evidence shows. (A) rewrites everything before knowing which tools fail, (B) swaps the standard API for a client-only one, and (C) stuffs guidance into results instead of measuring and fixing descriptions. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [20.15 How do the pieces fit together?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/how-the-pieces-fit/)
 
-**5. C.** Hidden or shown, the server decides who may act. (A) trusts the UI, (B) is the wrong mechanism, and (D) doesn't add a check. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.5 Does hiding a tool protect it?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/hidden-is-not-protected/)
+**5. C.** Hidden or shown, the server decides who may act. (A) trusts the UI, (B) checks in code that runs on the user's side, and (D) doesn't add a check. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.5 Does hiding a tool protect it?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/hidden-is-not-protected/)
 
 **6. B.** Feed each widget from the store that holds that piece. (A) misses the draft, (C) reads a queue that isn't a queryable record and a KV copy that can be stale, and (D) makes a second copy of the draft that can drift from the Durable Object. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [20.15 How do the pieces fit together?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/how-the-pieces-fit/)
 

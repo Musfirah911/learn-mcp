@@ -174,7 +174,7 @@ Help me write CLIENT.md for a real small business, or a classmate playing one: d
 
 **1.** A capstone brief asks for inventory tools, purchase-order screens and per-company data. A student adds Queues, Workflows, Events and pgvector "to show everything". How is this judged? *Choose one.*
 
-- **A.** Well, because each extra technology earns more points in the capstone
+- **A.** Well, if each extra has its own tests and passes in CI
 - **B.** Badly, because every extra must answer a client need and be justified
 - **C.** Neutrally, because only the core rows are ever graded in the capstone
 - **D.** Well, as long as each technology works in both Claude and ChatGPT
@@ -195,15 +195,15 @@ Help me write CLIENT.md for a real small business, or a classmate playing one: d
 
 **4.** The capstone client's customers don't use Claude, only ChatGPT, which lacks the Tasks extension. What should the capstone do for long reorder reports? *Choose one.*
 
-- **A.** Drop long reports, because they need Tasks to work at all
-- **B.** Send progress notifications while one call runs
+- **A.** Ask the client to move its customers to Claude, where Tasks works
+- **B.** Send progress notifications and partial rows while one call runs
 - **C.** Stream the report into a widget as its rows arrive
 - **D.** Plan a fallback with plain start and status tools
 
 **5.** A student's capstone evaluation is 25 realistic prompts. Which record makes the results useful to the client? *Choose one.*
 
 - **A.** The expected tool and screen per prompt, and the result in each client
-- **B.** A pass rate per client, with the failed prompts' count listed for each
+- **B.** A pass rate per client, and the count of failed prompts for each
 - **C.** The expected tool per prompt, with pass or fail from a run in Claude
 - **D.** The result in each client per prompt, with a note on how it looked
 
@@ -240,7 +240,7 @@ Help me write CLIENT.md for a real small business, or a classmate playing one: d
 - **A.** Look it up in the caller's company only, else say "not found"
 - **B.** Trust the ID, because the model only sees the caller's suppliers
 - **C.** Return the supplier with its company name, so the model can warn the user
-- **D.** Refuse every call that includes an ID, and ask the user to type the name
+- **D.** Accept the ID if the supplier is active, and log each lookup
 
 ### Answers
 
@@ -253,7 +253,7 @@ Help me write CLIENT.md for a real small business, or a classmate playing one: d
 
 **3. A.** Small per-user state that must be consistent fits a Durable Object. (B) can lose a change between messages, (C) and (D) are for jobs and background work. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
-**4. D.** Plan a fallback for an extension a client doesn't support. (A) drops the feature, (B) keeps the work inside one long call, and (C) still holds one request open for the whole report. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.1 What is an MCP extension?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-an-mcp-extension-is/)
+**4. D.** Plan a fallback for an extension a client doesn't support. (A) moves the problem onto the client's customers, (B) keeps the work inside one long call, and (C) still holds one request open for the whole report. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.1 What is an MCP extension?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-an-mcp-extension-is/)
 
 **5. A.** A useful eval records expected and actual results per prompt, per client. (B) counts failures without saying which, (C) covers only one client and leaves out the expected screen, and (D) records results with nothing to compare them against. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
@@ -265,7 +265,7 @@ Help me write CLIENT.md for a real small business, or a classmate playing one: d
 
 **9. D.** Each extra is justified by need, cost and fallback, or its absence explained in a line. (A) designs the feature without justifying it, (B) copies material the grader already has, and (C) gives the cost alone, without the need or a fallback. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [17.5 When is a connector worth writing?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/built-in-custom-skill-or-connector/)
 
-**10. A.** Every lookup is scoped to the caller's company, and a foreign row looks missing. (B) trusts the model, (C) leaks, and (D) breaks the tool. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
+**10. A.** Every lookup is scoped to the caller's company, and a foreign row looks missing. (B) trusts the model, (C) leaks, and (D) checks status, not ownership. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
 
 </details>
 

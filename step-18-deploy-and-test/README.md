@@ -124,7 +124,7 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 
 **1.** A team deploys straight to production from a laptop with `wrangler deploy`. A broken release reaches every client. Which pipeline change prevents this? *Choose one.*
 
-- **A.** Deploy only on Friday evenings, when far fewer customers are using the server
+- **A.** Deploy at a quiet time of day, so fewer customers meet a broken release
 - **B.** Ask a second developer to watch the logs for ten minutes after every deploy
 - **C.** Deploy from CI only after the checks pass, to staging first, then production
 - **D.** Deploy from the laptop, but run the tests locally just before each deploy
@@ -132,7 +132,7 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 **2.** A learner tells a thread: "Remember that my Neon project is in the Singapore region and staging uses the branch `step-18-staging`." A week later, a new cloud thread needs those facts. Where does it find them? *Choose one.*
 
 - **A.** In project memory, whose `MEMORY.md` index each new cloud thread reads at the start
-- **B.** Nowhere, because each new thread starts with an empty context and no shared notes
+- **B.** In the old thread's own notes, which stay with that thread and aren't shared
 - **C.** In the repo's `CLAUDE.md`, which the thread edited and then committed on its own
 - **D.** In the old thread's transcript, which every new thread reads in full when it starts
 
@@ -141,12 +141,12 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 - **A.** Write a hotfix and send it through the full pipeline before anything else
 - **B.** Roll back to the previous version, then fix the bug through the pipeline
 - **C.** Disable the `create_order` tool for everyone until the bug is found
-- **D.** Ask affected users to reconnect the app, which clears any stale tool list
+- **D.** Deploy the last commit again with a cache purge, in case a stale build was served
 
 **4.** The server works in Claude. In ChatGPT, one widget shows no data and a tool is never chosen. What does this tell the team? *Choose one.*
 
 - **A.** ChatGPT needs its own server build, kept on a separate branch for its users
-- **B.** Claude is the reference client, so ChatGPT's behaviour can wait for a fix
+- **B.** ChatGPT caches tool lists, so reconnecting the app will fix both problems
 - **C.** Each AI app must be tested separately, with a written test plan for each
 - **D.** The tool's annotations are wrong, since annotations decide what ChatGPT calls
 
@@ -168,7 +168,7 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 
 - **A.** To tune the autoscaling limits for the new release
 - **B.** To set the alert thresholds for the next release
-- **C.** To measure how many of the users prefer the new version
+- **C.** To find the slowest tool so it can be optimised in the next sprint
 - **D.** To decide early whether to roll back the release
 
 **8.** A custom domain is added for production. A client still sends tokens issued for the old `workers.dev` URL. What happens, and what does the team need to do? *Choose one.*
@@ -176,13 +176,13 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 - **A.** Nothing; tokens work on any URL that reaches the same Worker
 - **B.** The server must accept both audiences forever, so old tokens keep working
 - **C.** Clients reconnect, because the token audience changed with the URL
-- **D.** Clients must clear their browser's cache to pick up the new domain name
+- **D.** The server must issue new tokens itself and push them to each connected client
 
 **9.** A staging deploy runs the eval set through the Claude API's MCP connector. The API key used is the team lead's personal admin key. What should the team use instead? *Choose one.*
 
 - **A.** The lead's key, stored as an encrypted CI secret and rotated each month
 - **B.** A shared team admin key, kept in the company's password manager vault
-- **C.** No key, by running the evals only by hand in the Claude app
+- **C.** A key in a git-ignored `.env` file, which the CI job reads at build time
 - **D.** A key scoped to the eval workspace, stored as a CI secret and rotated
 
 **10.** A team's release checklist for deploying and testing the server should be used the same way by every developer in Claude Code, and updated through review. Where should it live? *Choose one.*
@@ -201,19 +201,19 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 
 **2. A.** Asking Claude to remember saves a note to project memory, and each new cloud thread reads its `MEMORY.md` index at the start. (B) ignores project memory, (C) is the repo's rules file, which Claude should not commit to, and (D) would waste context. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
-**3. B.** A rollback restores the last good version at once. (A) is safe but slow while half of users stay broken, (C) breaks the half of users it still worked for, and (D) treats a server bug as a client cache problem. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
+**3. B.** A rollback restores the last good version at once. (A) is safe but slow while half of users stay broken, (C) breaks the half of users it still worked for, and (D) guesses at a stale build instead of restoring the last good version. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
 
-**4. C.** The same server behaves differently in different hosts, so each one is tested with its own plan. (A) forks the server before finding the cause, (B) leaves ChatGPT users broken, and (D) misreads annotations, which describe side effects rather than drive tool choice. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [MCP Apps field guide F1, Testing a page](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/field-guide-mcp-apps/#f1-testing-a-page)
+**4. C.** The same server behaves differently in different hosts, so each one is tested with its own plan. (A) forks the server before finding the cause, (B) guesses at a cache before finding the cause, and (D) misreads annotations, which describe side effects rather than drive tool choice. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [MCP Apps field guide F1, Testing a page](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/field-guide-mcp-apps/#f1-testing-a-page)
 
 **5. B.** Secrets go in Wrangler secrets per environment. (A) and (C) commit it, and (D) puts a secret in a data store readable by the code paths that read KV. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [17.8 How do you put a connector online safely?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/securing-a-remote-server/)
 
 **6. A.** Changes that break clients need a transition and a clear notice. (B) signals a release but still breaks callers, (C) reacts too late, and (D) helps the model but not saved prompts or code that read the old field. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [15.9 After the merge](https://agentfactory.panaversity.org/building-ai-workers/code-review/after-the-merge/)
 
-**7. D.** Watching production right after a release is how you decide quickly to roll back. (A) tunes scaling that Workers handle for you, (B) plans for later instead of acting on this release, and (C) measures preference, which these metrics don't show. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.10 How do you see what a connector did?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/watching-a-connector/)
+**7. D.** Watching production right after a release is how you decide quickly to roll back. (A) tunes scaling that Workers handle for you, and (B) and (C) plan later work instead of acting on this release. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.10 How do you see what a connector did?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/watching-a-connector/)
 
-**8. C.** A token's audience names the server's URL, so a new resource needs new tokens. (A) skips the audience check, (B) weakens it permanently, and (D) is unrelated. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [18.6 Is this token real, and is it for this connector?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-token-made-for-one-door/)
+**8. C.** A token's audience names the server's URL, so a new resource needs new tokens. (A) skips the audience check, (B) weakens it permanently, and (D) isn't how tokens are issued: clients get them by signing in. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [18.6 Is this token real, and is it for this connector?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-token-made-for-one-door/)
 
-**9. D.** Use a key with the least scope, kept as a CI secret and rotated. (A) still uses a personal admin key, (B) shares an admin key and keeps it outside CI, and (C) drops the automated eval. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [17.8 How do you put a connector online safely?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/securing-a-remote-server/)
+**9. D.** Use a key with the least scope, kept as a CI secret and rotated. (A) still uses a personal admin key, (B) shares an admin key and keeps it outside CI, and (C) can't reach CI, since the file is never committed, and leaves the key on laptops. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [17.8 How do you put a connector online safely?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/securing-a-remote-server/)
 
 **10. A.** A project skill travels with the repo and changes through review. (B) drifts between laptops, (C) changes without review and sits outside the repo, and (D) shows the list at every session start instead of when a release is under way. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.5 What a plugin bundles](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/what-a-plugin-bundles/)
 

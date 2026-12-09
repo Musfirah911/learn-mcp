@@ -146,23 +146,23 @@ Add a CI workflow that runs the tests and scripts/check-architecture.sh on every
 
 **2.** A test calls each tool's handler function directly with a fake user. Which important path does it miss? *Choose one.*
 
-- **A.** The tool's return type, which only a full type check can confirm
+- **A.** The tool's return type and its error types, which only a full type check can confirm
 - **B.** The arguments the model is likely to send to it in production
 - **C.** Sign-in, validation and routing, which only a call over MCP goes through
 - **D.** The speed of the handler when many different users call it at once
 
 **3.** A user reports "the report tool said done, but nothing was saved". The team has only free-text logs. What would make this quick to diagnose next time? *Choose one.*
 
-- **A.** More `console.log` lines inside every function, each with a short message
+- **A.** Logging the full request and response bodies, so every detail is kept
 - **B.** Structured logs per call, and a trace of each call across services
-- **C.** A daily email to the team with a summary of all errors from the previous day
-- **D.** Asking users to describe exactly what they typed when the problem happened
+- **C.** Error alerts that email the team the moment any tool throws
+- **D.** Longer log retention, so last month's free-text logs can still be searched
 
 **4.** `ARCHITECTURE.md` says only the tenant module may open a transaction. A coding agent adds a tool that imports the database driver directly. Tests still pass. What should stop the change? *Choose one.*
 
 - **A.** The rule in `ARCHITECTURE.md`, which coding agents read before they change any code
 - **B.** A reviewer who reads every file in every pull request before it is merged
-- **C.** A note in the tool's description that it should not touch the database directly
+- **C.** A lint rule in the editor that underlines a driver import in tool files
 - **D.** A check in CI that fails any change crossing a boundary, such as that import
 
 **5.** A team wants to change a boundary in `ARCHITECTURE.md` and the code it governs. Why should these be separate changes? *Choose one.*
@@ -175,7 +175,7 @@ Add a CI workflow that runs the tests and scripts/check-architecture.sh on every
 **6.** Tests that use KV, D1 and Durable Objects pass with hand-written mocks, but the deployed server fails on the same paths. What should the tests use? *Choose one.*
 
 - **A.** More detailed mocks, copied from the Cloudflare documentation for each binding
-- **B.** Manual testing in production after each deploy, instead of automated tests
+- **B.** Integration tests run by hand against a deployed staging Worker before each release
 - **C.** Snapshot tests that save each response and compare it again on the next run
 - **D.** Cloudflare's Vitest plugin, which runs tests in the Workers runtime
 
@@ -189,7 +189,7 @@ Add a CI workflow that runs the tests and scripts/check-architecture.sh on every
 **8.** The eval set has 30 prompts and passes 29. The team wants to add an LLM judge to grade answer quality. Before trusting the judge, what should they do? *Choose one.*
 
 - **A.** Calibrate it against answers that people have labelled, and check that it agrees with them
-- **B.** Use the largest model available as the judge, because larger judges never disagree
+- **B.** Use a stronger model as the judge than the model whose answers it grades
 - **C.** Ask the judge to explain each grade, and trust it if the explanations sound reasonable
 - **D.** Run the judge twice and keep only the grades that are the same both times
 
@@ -216,17 +216,17 @@ Add a CI workflow that runs the tests and scripts/check-architecture.sh on every
 
 **2. C.** An integration test calls the server the way a client does, through auth and the protocol. (A) is the type checker's job, (B) is for evals, and (D) is a load test. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
-**3. B.** Structured logs and traces let you search for the call and follow it through Neon, queues and workflows. (A) is unsearchable noise, (C) is too late and too coarse, and (D) relies on memory. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.10 How do you see what a connector did?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/watching-a-connector/)
+**3. B.** Structured logs and traces let you search for the call and follow it through Neon, queues and workflows. (A) floods the logs and stores data it shouldn't, (C) says something failed but not where, and here nothing even threw, and (D) keeps more of the same logs that are hard to search. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.10 How do you see what a connector did?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/watching-a-connector/)
 
-**4. D.** When agents write most of the code, a blocking check governs the shape of the system. (A) is guidance, (B) doesn't scale, and (C) is aimed at the wrong reader. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [15.10 Architecture is the control](https://agentfactory.panaversity.org/building-ai-workers/code-review/architecture-is-the-control/)
+**4. D.** When agents write most of the code, a blocking check governs the shape of the system. (A) is guidance, (B) doesn't scale, and (C) warns in the editor but doesn't block a change that passes CI. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [15.10 Architecture is the control](https://agentfactory.panaversity.org/building-ai-workers/code-review/architecture-is-the-control/)
 
 **5. A.** A rule changed in the same pull request as the code it governs can be bent to fit that code, so the rule change gets its own review. (B) is about packaging, not review, (C) is about rollback, not keeping the rule honest, and (D) misses the point, since code that crosses the old rule would fail the check if merged first. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [15.10 Architecture is the control](https://agentfactory.panaversity.org/building-ai-workers/code-review/architecture-is-the-control/)
 
-**6. D.** Running tests in the real runtime catches what mocks hide. (A) still mocks, (B) tests on users, and (C) checks that output didn't change, not that it was right. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
+**6. D.** Running tests in the real runtime catches what mocks hide. (A) still mocks, (B) uses the real runtime but only by hand before releases, so it doesn't check each change, and (C) checks that output didn't change, not that it was right. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
 **7. C.** The API returns tool calls as structured content blocks, so read those. (A) still parses free text, (B) forces the tool, so the eval no longer tests Claude's choice, and (D) misreads `stop_reason`, which says why the turn ended, not which tool ran. *Domain 2, Applications and Integration (2.1 Messages API Mechanics). Read:* [14.9 Reading SDK-shaped code](https://agentfactory.panaversity.org/building-ai-workers/structuring-programs/reading-sdk-code/)
 
-**8. A.** A judge is a measuring tool, and it must be checked against human labels. (B) is false, (C) trusts plausible text, and (D) checks consistency, not accuracy. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
+**8. A.** A judge is a measuring tool, and it must be checked against human labels. (B) may help, but still leaves the judge unchecked, (C) trusts plausible text, and (D) checks consistency, not accuracy. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
 **9. B.** A cloud sandbox pauses between turns, and if it can't resume the thread continues from a fresh clone, so uncommitted changes can be lost. Work in progress belongs on the thread's own branch, which the learner reviews. (A), (C) and (D) describe features that don't exist. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 

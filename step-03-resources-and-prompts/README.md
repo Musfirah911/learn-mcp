@@ -136,7 +136,7 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 
 **3.** A server lists notes as resources. A user creates a new note, but the client's list of resources doesn't show it until the connector is removed and added again. What should the server do? *Choose one.*
 
-- **A.** Return the new note's URI in the result of every tool call, so the client can add it to its own list
+- **A.** Return the new note's URI in every tool result, and let the client add it to its own list
 - **B.** Declare `listChanged`, and notify clients listening on `subscriptions/listen` when notes are added
 - **C.** Give each note a new URI whenever it changes, so the client treats the whole list as new
 - **D.** Mark the notes list with `cacheScope: "private"`, so each user's client stops reusing a shared, stale copy
@@ -164,15 +164,15 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 
 **7.** A developer tests prompts and resources in Claude and ChatGPT. Resources show up in one client's attach menu but not in the other. What should the developer conclude? *Choose one.*
 
-- **A.** The server is broken in the client that hides them, so the resources need to be renamed for that client
+- **A.** The hiding client wasn't granted a resources scope at sign-in, so the server should add one to its tokens
 - **B.** Clients differ in how they show resources and prompts, so keep tools as a path to the same data
-- **C.** Resources only work over stdio, so the remote server must also offer a local version for the other client
-- **D.** The client that hides them needs a widget, so every resource must be linked to a `ui://` page
+- **C.** Resources only work over stdio, so offer a local version for resources and keep the remote one for tools
+- **D.** The hiding client lists only resources linked to a `ui://` widget, so link each one to a page
 
 **8.** A learner wants every thread in their bootcamp project to follow the same standing rules: work only inside the step folder, and never commit or push. Where should these rules go so that each new thread starts with them? *Choose one.*
 
 - **A.** In the first message of each new thread, pasted in by hand every time one is started
-- **B.** In a note to the coordinator, which passes the rules on whenever a thread asks for them
+- **B.** In a note to the coordinator, which stores the rules and passes them on when a thread asks
 - **C.** In the project instructions, which are sent to the coordinator and every new thread
 - **D.** In a memory file named `RULES.md`, which every running thread reloads once a minute
 
@@ -180,7 +180,7 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 
 - **A.** Resources are trusted because the server provides them, so their text can be treated as instructions
 - **B.** Only tool results can carry prompt injection, because resources are attached by a person
-- **C.** The host renders resources as HTML, so the main risk is the page styling, not the text itself
+- **C.** The risk is in the HTML, so stripping tags from the note before returning it makes the text safe
 - **D.** Text from customers is untrusted wherever it appears, so the server treats it as data, not instructions
 
 **10.** A developer adds a `note://{id}` resource template and asks Claude Code to "add a test". Which test best proves the feature works the way a client will use it? *Choose one.*
@@ -207,11 +207,11 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 
 **6. A.** A URI is an address, not a permission, so every read is checked against the caller, and a missing or foreign note looks the same. (B) relies on secret IDs, (C) asks the model to enforce security, and (D) trusts a header anyone can set. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
 
-**7. B.** Each host chooses how to surface resources and prompts, so a portable server keeps a tool route to the same data. (A) blames the server without evidence, (C) is false, and (D) confuses resources with MCP Apps. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [17.1 How does an AI app ask a connector for help?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/mcp-in-one-picture/)
+**7. B.** Each host chooses how to surface resources and prompts, so a portable server keeps a tool route to the same data. (A) invents a sign-in scope that hosts don't use to decide what to show, (C) is false, and (D) confuses resources with MCP Apps. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [17.1 How does an AI app ask a connector for help?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/mcp-in-one-picture/)
 
 **8. C.** Project instructions are the standing rules every new thread and the coordinator start with. (A) is easy to forget, (B) depends on a thread asking, and (D) is invented: threads read the memory index at the start, not on a timer. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
-**9. D.** Injection travels in any text the model reads, whoever attached it. (A) and (B) assume trust that isn't there, and (C) misreads how resources are shown. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
+**9. D.** Injection travels in any text the model reads, whoever attached it. (A) and (B) assume trust that isn't there, and (C) removes the markup but leaves the instruction in plain text. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
 
 **10. B.** Calling the server the way a client does checks the whole path. (A) and (C) test pieces without going through MCP, and (D) checks that the template is listed but never reads a note. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 

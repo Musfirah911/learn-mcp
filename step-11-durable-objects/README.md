@@ -137,9 +137,9 @@ Deploy, then give me prompts to try in Claude and ChatGPT that build a draft ord
 
 **2.** A developer names each user's Durable Object from a `userId` argument that the model passes to `add_to_draft`. What is the risk, and what is the fix? *Choose one.*
 
-- **A.** None, because the model always copies the user ID correctly from the earlier tool results
+- **A.** None, as long as the tool's schema checks that `userId` is a valid user ID format
 - **B.** The object may not exist yet; create it first in a separate tool call made by the model
-- **C.** The names may clash; add a random suffix to every object name so two users never collide
+- **C.** The names may clash; add a random suffix and store it, so two users never collide
 - **D.** The model could reach another user's draft; name it from the verified company and user
 
 **3.** A user builds a draft order over several messages, then disappears. Drafts pile up for months. Which Durable Object feature handles this? *Choose one.*
@@ -168,7 +168,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT that build a draft ord
 - **A.** That the retry creates a second order, because the user asked to submit the draft again
 - **B.** That the retry fails until an admin clears the draft by hand, to avoid double orders
 - **C.** That the draft is cleared before the order is written, so a failure never leaves a draft behind
-- **D.** That the retry sees the order already exists for that draft and doesn't create it twice
+- **D.** That the retry sees the order already exists for that draft, so it doesn't create it twice
 
 **7.** A learner wants Claude to try two designs for the draft-order Durable Object at once, in two Code tab sessions on the same repository, without one session's edits touching the other's files. What should they turn on? *Choose one.*
 
@@ -177,24 +177,24 @@ Deploy, then give me prompts to try in Claude and ChatGPT that build a draft ord
 - **C.** Split view, so the learner can watch both sessions edit the same folder side by side
 - **D.** Accept edits in only one session, so the other one asks before it changes any file
 
-**8.** A Durable Object's `fetch` handler awaits a slow call to an external API before updating the draft. Other calls for the same user now wait. Why? *Choose one.*
+**8.** A Durable Object wraps a slow call to an external API in `blockConcurrencyWhile` before updating the draft. Other calls for the same user now wait. Why? *Choose one.*
 
-- **A.** The Worker's free plan allows only one outbound request per user at a time
-- **B.** One object handles a user's requests in turn, so slow work delays them
+- **A.** The awaited call holds the object's storage lock, which also blocks other users' objects
+- **B.** One object serves all of a user's requests, and this code holds the rest until the slow work ends
 - **C.** The external API rate-limits by object name, so the other calls are rejected
-- **D.** Durable Objects retry every request until the external call succeeds
+- **D.** The object restarts after each awaited call, so later requests wait for it to warm up
 
 **9.** A repository has two similar files, `draft-order.ts` and `draft-orders.ts`. Asked to fix the draft limit, Claude Code edits the wrong one. How should the developer prompt to avoid this? *Choose one.*
 
 - **A.** Describe the draft limit in more detail, so the agent can find the right code
 - **B.** Raise the effort level, so the agent spends longer searching for the right file to edit
 - **C.** Name the exact file with an @ reference, and ask for a plan before any change is made
-- **D.** Ask Claude to search the repo for every file mentioning the draft limit first
+- **D.** Ask Claude to search the repo for every file mentioning the draft limit and update them all
 
 **10.** A test of the draft tools passes alone but fails when run with the rate-limit tests. Both use the same test user. What is the most likely cause? *Choose one.*
 
-- **A.** The test framework runs tests in a random order, which Durable Objects don't support
-- **B.** Vitest can't run Durable Objects, so every test that uses them is unreliable
+- **A.** The tests run in parallel, and one Durable Object can't serve two test files at once
+- **B.** The test environment resets object storage between files, so the draft tests lose their setup
 - **C.** The tests share one object, so the rate-limit tests use up the draft tests' calls
 - **D.** Durable Objects keep state in memory only, so the draft tests read stale values
 
@@ -205,7 +205,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT that build a draft ord
 
 **1. A.** A Durable Object gives strongly consistent per-key state, so two calls can't both read a stale count. (B) and (C) keep an eventually consistent read, and (D) is wrong, because users reach many copies. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
-**2. D.** Object names come from the tenant helper and the token, such as `org:<orgId>:user:<userId>`. (A) trusts the model, (B) misses the risk, and (C) breaks routing to the same object. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
+**2. D.** Object names come from the tenant helper and the token, such as `org:<orgId>:user:<userId>`. (A) checks the format, not whose ID it is, (B) misses the risk, and (C) breaks routing to the same object. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
 
 **3. B.** An object can set an alarm for itself and clean up its own state. (A) needs a list of objects you don't keep, (C) uses the wrong store, and (D) depends on the model remembering. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
@@ -217,7 +217,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT that build a draft ord
 
 **7. A.** With Worktree on, each session gets its own Git worktree and branch, so their edits stay apart. (B) stops both from building, (C) only changes how the sessions are shown, and (D) still lets both edit the same files. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
-**8. B.** Each object is one place where a key's requests are handled, which gives consistency and also means slow work inside it delays the rest. (A), (C) and (D) are false. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
+**8. B.** Each object is one place where a key's requests are handled, and `blockConcurrencyWhile` holds the others until it finishes, so slow work inside it delays them all. (A), (C) and (D) are false. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
 **9. C.** Give precise context and check the plan before edits. (A) adds detail but still leaves the agent to choose between two similar files, (B) costs more without removing the ambiguity, and (D) finds both files again and still leaves the agent to choose. *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.3 Permissions, and plan before you act](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/permissions-and-plan/)
 

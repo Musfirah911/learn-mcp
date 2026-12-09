@@ -167,7 +167,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT as two users in differ
 
 - **A.** An ESLint rule that fails the build when a tool handler doesn't call a `checkRole` function
 - **B.** One tenant module that resolves company, user, role and tier from the token once per request
-- **C.** A shared `getTenant(orgId)` helper that each tool calls with the company ID from its input
+- **C.** A shared `getTenant(orgId)` helper that each tool calls and passes the company ID from its input
 - **D.** A review checklist item that asks, for every new tool, whether it checks the user's role
 
 **3.** Company settings are cached in Workers KV under the key `settings`. After the second company signs up, both companies see the same settings. What is the fix? *Choose one.*
@@ -188,7 +188,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT as two users in differ
 
 - **A.** Write the rows immediately, because the message proves the user was allowed when it was sent
 - **B.** Re-check the user's current membership and role, and stop with a reason if it changed
-- **C.** Ask the model whether the import should continue, because it knows the conversation
+- **C.** Check that the message's request ID is in the audit log and names this user, then write the rows
 - **D.** Use an admin connection that skips row-level security, because background work has no user
 
 **6.** A team runs the same migrations on the shared database and on each dedicated database by hand, one at a time. One enterprise database is now two migrations behind. What should change? *Choose one.*
@@ -209,7 +209,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT as two users in differ
 
 - **A.** A noisy neighbour; add per-company limits, and move the company to a dedicated tier if needed
 - **B.** A cache stampede; turn off KV caching for that company until its import finishes
-- **C.** A cross-tenant leak; fail the step and rotate every secret in the deployment
+- **C.** A cross-tenant leak; move the large company to its own database and rotate its secrets
 - **D.** A cold start; deploy the Worker to more regions so the import runs closer to the database
 
 **9.** A team wants Claude Code to route every query through the tenant helper, and wants that rule to hold even when a prompt or a tired reviewer misses it. Where should the rule live? *Choose one.*
@@ -239,7 +239,7 @@ Deploy, then give me prompts to try in Claude and ChatGPT as two users in differ
 
 **4. C.** No tool takes a company ID; the company is chosen when the user connects and lives in the verified token. (A) still puts the company in tool input, (B) keeps state in memory, and (D) guesses. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.10 Which company is this request for?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/where-the-tenant-comes-from/)
 
-**5. B.** Rights can change after work starts, so the handler re-checks before each consequential action. (A) trusts a stale snapshot, (C) asks the model to authorize, and (D) removes the database guard. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.14 How does a company come in, change and leave?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-companys-life/)
+**5. B.** Rights can change after work starts, so the handler re-checks before each consequential action. (A) trusts a stale snapshot, (C) checks that the request happened, not that the user still has the right, and (D) removes the database guard. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.14 How does a company come in, change and leave?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-companys-life/)
 
 **6. D.** Migrations must reach every tenant database, by script, so tools never depend on a tier. (A) detects drift without fixing it, (B) automates only the shared database and leaves dedicated ones to memory, and (C) drops the enterprise tier instead of fixing the process. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [19.6 How do you change tables that are in use?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/changing-the-tables-safely/)
 

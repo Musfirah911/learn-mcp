@@ -207,7 +207,7 @@ Read Better Auth's SSO plugin docs and the "sign in with your company (SSO)" sec
 - **A.** A client ID that is a URL to a document describing the client (a Client ID Metadata Document)
 - **B.** Dynamic Client Registration on every connection, creating a new client record each time
 - **C.** A shared client secret pasted into the app by each user from the server's settings page
-- **D.** No client ID at all, because the user's own sign-in is enough to identify the app
+- **D.** A client ID taken from the app's TLS certificate, checked by the authorization server on each connection
 
 **8.** While debugging sign-in, Claude Code asks to read `.dev.vars`, which holds `BETTER_AUTH_SECRET`. The developer wants it to keep debugging but never read that file in any session. What should they set? *Choose one.*
 
@@ -247,7 +247,7 @@ Read Better Auth's SSO plugin docs and the "sign in with your company (SSO)" sec
 
 **6. C.** Building the key from the verified identity makes another user's note unreachable. (A) relies on secrecy, (B) uses a key anyone with the ID can derive, and (D) only records the leak. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
 
-**7. A.** The spec now prefers Client ID Metadata Documents over Dynamic Client Registration. (B) is the older approach, (C) spreads a secret to every user, and (D) leaves the server unable to tell apps apart. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [18.5 Who is the app?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/who-is-the-app/)
+**7. A.** The spec now prefers Client ID Metadata Documents over Dynamic Client Registration. (B) is the older approach, (C) spreads a secret to every user, and (D) describes certificate-based client authentication, which MCP clients don't use to identify themselves. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [18.5 Who is the app?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/who-is-the-app/)
 
 **8. D.** A deny rule is enforced by the tool whatever a prompt says. (A) is guidance the agent may not follow, (B) controls what git tracks, not what the agent reads, and (C) limits shell commands while the agent's file-reading tool can still open it. *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.3 Permissions, and plan before you act](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/permissions-and-plan/)
 

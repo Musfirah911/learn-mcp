@@ -133,13 +133,13 @@ Add tests that a task ID from another company is refused and that cancelling a t
 - **A.** The finished report, after waiting inside the call for the Workflow to complete
 - **B.** A task handle, the Workflow instance ID, which the client checks with `tasks/get`
 - **C.** A widget that polls the server every second until the report is ready to show
-- **D.** A message asking the user to come back later and ask for the report again
+- **D.** The Workflow's first step result, so the client sees early output while the rest runs
 
 **2.** A learner wants to try their deployed step 14 server from Claude Code, as a remote MCP server reached over HTTP at its `/mcp` URL. Which command adds it? *Choose one.*
 
 - **A.** `claude mcp serve`, run with the server's `/mcp` URL as its first argument
 - **B.** `claude mcp add --transport stdio stockroom` followed by the server's URL
-- **C.** `npm install` with the server's URL, so Claude Code loads it as a package
+- **C.** `claude mcp add-json stockroom` followed by the server's URL
 - **D.** `claude mcp add --transport http stockroom` followed by the server's URL
 
 **3.** A client calls `tasks/get` with a task ID from another company. The task exists. What should the server return? *Choose one.*
@@ -188,7 +188,7 @@ Add tests that a task ID from another company is refused and that cancelling a t
 
 - **A.** Send a progress update every second with the time elapsed so far
 - **B.** Poll the status tool every second instead of every minute, so the bar moves
-- **C.** Fake smooth progress in the widget, filling the bar at a steady speed
+- **C.** Show a spinner instead of a bar, since true progress can't be known
 - **D.** Report progress at each Workflow step, so the status shows real stages
 
 **10.** A team asks why Tasks sits on a Workflow rather than replacing it. What is the best answer? *Choose one.*
@@ -203,9 +203,9 @@ Add tests that a task ID from another company is refused and that cancelling a t
 <details>
 <summary>Open the answers only after you have answered all ten</summary>
 
-**1. B.** A task returns a handle that maps to the Workflow run, and the client tracks it. (A) blocks the call, (C) builds polling into the UI, and (D) loses the handle. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [20.14 How does a program sign in with no person?, "What is the Tasks extension?"](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/machines-with-no-person/#what-is-the-tasks-extension)
+**1. B.** A task returns a handle that maps to the Workflow run, and the client tracks it. (A) blocks the call, (C) builds polling into the UI, and (D) returns a partial result with no handle to track the rest. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [20.14 How does a program sign in with no person?, "What is the Tasks extension?"](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/machines-with-no-person/#what-is-the-tasks-extension)
 
-**2. D.** A remote server is added with the HTTP transport and its URL. (A) runs Claude Code itself as an MCP server, (B) is for a local process started by a command, and (C) installs packages, not MCP connections. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [17.1 How does an AI app ask a connector for help?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/mcp-in-one-picture/)
+**2. D.** A remote server is added with the HTTP transport and its URL. (A) runs Claude Code itself as an MCP server, (B) is for a local process started by a command, and (C) expects a JSON configuration, not a bare URL. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [17.1 How does an AI app ask a connector for help?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/mcp-in-one-picture/)
 
 **3. A.** Every task lookup checks ownership, and a foreign task looks the same as a missing one. (B) and (C) leak existence, and (D) relies on secrecy. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
 
@@ -219,7 +219,7 @@ Add tests that a task ID from another company is refused and that cancelling a t
 
 **8. C.** Resuming keeps the conversation, and checking the plan against the files catches drift. (A) loses yesterday's decisions, (B) gives code without the reasoning behind it, and (D) resumes but trusts a plan the files may no longer match. *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.5 Context, sessions and choosing the effort](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/context-sessions-effort/)
 
-**9. D.** Real progress comes from the steps of the job. (A) shows time passing, not work done, (B) polls faster for a status that still only knows the start and the end, and (C) misleads. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.2 When does a screen beat text?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/when-a-screen-beats-text/)
+**9. D.** Real progress comes from the steps of the job. (A) shows time passing, not work done, (B) polls faster for a status that still only knows the start and the end, and (C) gives up information the Workflow's steps already have. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.2 When does a screen beat text?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/when-a-screen-beats-text/)
 
 **10. A.** Tasks is the protocol face that clients track, and the Workflow does the durable work. (B) is false because a task outlives the call that starts it, (C) is not the reason, and (D) is false. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [20.1 What is an MCP extension?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-an-mcp-extension-is/)
 
