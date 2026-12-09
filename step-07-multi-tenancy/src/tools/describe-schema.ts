@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { describeTables } from "../sales/schema";
@@ -6,7 +7,7 @@ import { withStorage } from "./errors";
 
 // Asks for nothing: the schema is the same for every company, and the row
 // counts are for the caller's company, from the verified token.
-const inputSchema = z.object({});
+const inputSchema = z.strictObject({});
 
 const outputSchema = z.object({
   tables: z.array(
@@ -33,7 +34,8 @@ const outputSchema = z.object({
 });
 
 export function registerDescribeSchema(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "describe_schema",
     {
       title: "Describe the sales database",
@@ -50,10 +52,10 @@ export function registerDescribeSchema(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async (_args, ctx) => {
+    async (_args, tenant) => {
       return withStorage("describe_schema", "Try again in a moment.", () =>
-        forTenant(env, ctx, async (db, { orgId }) => {
-          const tables = await describeTables(db, orgId);
+        forTenant(env, tenant, async (db) => {
+          const tables = await describeTables(db, tenant.orgId);
 
           const text = [
             "The sales database. Every table has org_id, the company that owns the row, and every key includes it, so no row can point at another company's row.",

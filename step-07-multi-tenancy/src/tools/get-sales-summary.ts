@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { SUMMARY_GROUPS, salesSummary } from "../sales/orders";
@@ -9,7 +10,7 @@ import { fromSchema, periodText, rowSchema, toSchema } from "./sales-inputs";
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 25;
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   group_by: z
     .enum(SUMMARY_GROUPS)
     .describe("How to group the sales: by month (the latest months, oldest first), by product or by customer (highest revenue first)."),
@@ -38,7 +39,8 @@ const outputSchema = z.object({
 });
 
 export function registerGetSalesSummary(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "get_sales_summary",
     {
       title: "Summarize sales",
@@ -56,15 +58,15 @@ export function registerGetSalesSummary(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ group_by, from, to, limit }, ctx) => {
+    async ({ group_by, from, to, limit }, tenant) => {
       if (from && to && from > to) {
         return toolError(`The date range is backwards: from ${from} is after to ${to}. Swap them and try again.`);
       }
       const period = { from: from ?? null, to: to ?? null };
 
       return withStorage("get_sales_summary", "Try again in a moment.", async () => {
-        const summary = await forTenant(env, ctx, (db, { orgId }) =>
-          salesSummary(db, orgId, group_by, period.from, period.to, limit ?? DEFAULT_LIMIT),
+        const summary = await forTenant(env, tenant, (db) =>
+          salesSummary(db, tenant.orgId, group_by, period.from, period.to, limit ?? DEFAULT_LIMIT),
         );
 
         const { totals } = summary;

@@ -1,13 +1,15 @@
 import { Client } from "pg";
-import { type Identity, requireIdentity } from "../auth/identity";
+import type { TenantContext } from "../tenant/context";
 
 /**
  * The only file in src/ that imports the database driver, and the only one
  * that opens a transaction or sets the company.
  *
  * Tools call forTenant() and never touch `pg` themselves. forTenant takes the
- * company from the verified token, never from tool input, and sets it for one
- * transaction, which row-level security (migration 0007) then enforces.
+ * company from the tenant context the guard resolved from the verified token
+ * (a branded type, so a tool can't make one up), never from tool input, and
+ * sets it for one transaction, which row-level security (migration 0007) then
+ * enforces.
  *
  * Why node-postgres (`pg`): it is the driver Cloudflare and Neon recommend
  * behind Hyperdrive. It speaks the normal Postgres protocol over a TCP socket,
@@ -19,9 +21,6 @@ export type DbEnv = { HYPERDRIVE: { connectionString: string } };
 
 /** A connected client, as tools see it. Only `query` is needed. */
 export type Db = Pick<Client, "query">;
-
-/** The part of a tool handler's context that carries the verified token. */
-type ToolContext = Parameters<typeof requireIdentity>[0];
 
 /**
  * Runs `run` in one transaction for the caller's company, then commits.
@@ -35,18 +34,13 @@ type ToolContext = Parameters<typeof requireIdentity>[0];
  *
  * If `run` throws, the transaction rolls back, so a write never half-succeeds.
  */
-export async function forTenant<T>(
-  env: DbEnv,
-  ctx: ToolContext,
-  run: (db: Db, identity: Identity) => Promise<T>,
-): Promise<T> {
-  const identity = requireIdentity(ctx);
+export async function forTenant<T>(env: DbEnv, tenant: TenantContext, run: (db: Db) => Promise<T>): Promise<T> {
   return withClient(env.HYPERDRIVE.connectionString, async (db) => {
     await db.query("BEGIN");
     try {
       // The company is a parameter, never pasted into the SQL text.
-      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [identity.orgId]);
-      const result = await run(db, identity);
+      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenant.orgId]);
+      const result = await run(db);
       await db.query("COMMIT");
       return result;
     } catch (error) {

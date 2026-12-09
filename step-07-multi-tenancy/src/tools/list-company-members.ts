@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
-import { requireIdentity } from "../auth/identity";
+import { errorCode } from "../db/client";
 import { toolError } from "./errors";
 
 /** A company's member list can be long; one page is plenty for a chat. */
@@ -8,7 +9,7 @@ const MAX_MEMBERS = 100;
 
 // No input at all: the company is the one the caller connected with, read from
 // the verified token. A companyId argument would let the model ask for any company.
-const inputSchema = z.object({});
+const inputSchema = z.strictObject({});
 
 const memberSchema = z.object({
   name: z.string().describe("The member's name."),
@@ -23,7 +24,8 @@ const outputSchema = z.object({
 });
 
 export function registerListCompanyMembers(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "list_company_members",
     {
       title: "List company members",
@@ -38,8 +40,8 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async (_args, ctx) => {
-      const { orgId, role } = requireIdentity(ctx);
+    async (_args, tenant) => {
+      const { orgId, role } = tenant;
 
       // Checked on every call, on the server, with the role the guard read from
       // the database for this request. Hiding the tool from members wouldn't be
@@ -63,7 +65,8 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
           .bind(orgId, MAX_MEMBERS + 1) // one extra row tells us whether there are more
           .all<{ name: string; email: string; role: string; joinedAt: string | number }>());
       } catch (error) {
-        console.error(JSON.stringify({ tool: "list_company_members", event: "db_error", message: String(error) }));
+        // Only the error code: a D1 error message can quote the values it was given.
+        console.error(JSON.stringify({ tool: "list_company_members", event: "db_error", code: errorCode(error) }));
         return toolError("The member list couldn't be read just now. Try again in a moment.");
       }
 

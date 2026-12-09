@@ -68,26 +68,43 @@ export type OrderFilters = {
  * on (order_date DESC, order_id DESC), so a new order arriving between calls
  * never shifts or repeats a row the way OFFSET would.
  *
- * The cursor holds no company: the company always comes from the token, so a
- * cursor copied to another company's session just points at nothing.
+ * The cursor also records whose it is, the company and the user it was made
+ * for, and is refused for anyone else (book lesson 18.12, rule 4). It isn't
+ * signed: someone who edits it can only name their own company and user,
+ * because that is what the check demands.
  */
 const cursorSchema = z.strictObject({
   d: z.iso.date(),
   id: z.string().regex(/^\d{1,19}$/),
+  o: z.string().min(1),
+  u: z.string().min(1),
 });
-export type Cursor = z.infer<typeof cursorSchema>;
+
+/** Where a page ended. */
+export type Cursor = { d: string; id: string };
+
+/** Whose cursor it is: the caller's company and user, from the tenant context. */
+export type CursorOwner = { orgId: string; userId: string };
 
 /** Opaque to the model: base64url of a small JSON object. */
-export function encodeCursor(cursor: Cursor): string {
-  return btoa(JSON.stringify(cursor)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export function encodeCursor(cursor: Cursor, owner: CursorOwner): string {
+  const json = JSON.stringify({ d: cursor.d, id: cursor.id, o: owner.orgId, u: owner.userId });
+  return btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Returns the cursor, or null if the text isn't one this server made. */
-export function decodeCursor(text: string): Cursor | null {
+/**
+ * Returns the position, or null if the text isn't a cursor this server made
+ * for this company and this user. Both cases return the same null, so the
+ * reply can't tell a caller whether a cursor belongs to someone else.
+ */
+export function decodeCursor(text: string, owner: CursorOwner): Cursor | null {
   try {
     const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
     const parsed = cursorSchema.safeParse(JSON.parse(atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4))));
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    const { d, id, o, u } = parsed.data;
+    if (o !== owner.orgId || u !== owner.userId) return null;
+    return { d, id };
   } catch {
     return null;
   }
@@ -143,16 +160,16 @@ export type OrderPage = {
   matching: { orders: number; revenue: number };
 };
 
-/** One page of the company's orders. `orgId` must come from the verified token. */
+/** One page of the company's orders. `owner` must come from the tenant context. */
 export async function listOrders(
   db: Db,
-  orgId: string,
+  owner: CursorOwner,
   filters: OrderFilters,
   limit: number,
   after: Cursor | null,
 ): Promise<OrderPage> {
   const filterParams = [
-    orgId,
+    owner.orgId,
     filters.from,
     filters.to,
     filters.customer === null ? null : containsPattern(filters.customer),
@@ -173,7 +190,7 @@ export async function listOrders(
   return {
     // The internal order_id stays inside the cursor; people quote order_no.
     orders: page.map(({ order_id: _id, ...order }) => order),
-    nextCursor: rows.length > limit && last ? encodeCursor({ d: last.order_date, id: last.order_id }) : null,
+    nextCursor: rows.length > limit && last ? encodeCursor({ d: last.order_date, id: last.order_id }, owner) : null,
     matching: matching[0] ?? { orders: 0, revenue: 0 },
   };
 }

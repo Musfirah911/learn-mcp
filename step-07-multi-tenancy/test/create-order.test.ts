@@ -1,8 +1,8 @@
-import type { AuthInfo } from "@modelcontextprotocol/server";
 import { beforeAll, describe, expect, inject, it } from "vitest";
 import { copyDemoCompany } from "../db/seed";
 import { forTenant } from "../src/db/client";
 import { type CreatedOrder, createOrder } from "../src/sales/create-order";
+import { TenantContextSchema } from "../src/tenant/context";
 import { asConnector, withOwnerDb } from "./db";
 import { callToolAs, orgIdOf } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
@@ -143,11 +143,17 @@ describe("create_order is all or nothing", () => {
     const before = await orderCount(orgId);
     // Called directly, past the tool's validation, so Postgres's own
     // CHECK (quantity > 0) fails on the second line, after the header is in.
-    const ctx = { http: { authInfo: { extra: { userId: user.userId, orgId, role: "admin" } } as unknown as AuthInfo } };
+    const tenant = TenantContextSchema.parse({
+      userId: user.userId,
+      orgId,
+      role: "admin",
+      tier: "shared",
+      requestId: crypto.randomUUID(),
+    });
     const env = { HYPERDRIVE: { connectionString: inject("connectorDatabaseUrl") } };
     await expect(
-      forTenant(env, ctx, (db, identity) =>
-        createOrder(db, identity.orgId, {
+      forTenant(env, tenant, (db) =>
+        createOrder(db, tenant.orgId, {
           customer: AL_NOOR,
           items: [
             { product: "Cordless Drill 18V", quantity: 1 },

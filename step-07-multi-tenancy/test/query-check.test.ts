@@ -98,9 +98,10 @@ describe("every business query filters by org_id itself", () => {
     ["Alice's product", { ...none, product: ALICE_PRODUCT }],
   ] as const)("list_orders: %s, and the next page", async (_label, filters) => {
     await expectFiltersByOrg("list_orders", async (db, org) => {
-      const first = await listOrders(db, org, filters, 20, null);
-      const cursor = first.nextCursor ? decodeCursor(first.nextCursor) : null;
-      const second = cursor ? await listOrders(db, org, filters, 20, cursor) : null;
+      const owner = { orgId: org, userId: "query-check" };
+      const first = await listOrders(db, owner, filters, 20, null);
+      const cursor = first.nextCursor ? decodeCursor(first.nextCursor, owner) : null;
+      const second = cursor ? await listOrders(db, owner, filters, 20, cursor) : null;
       return { first, second };
     });
   });

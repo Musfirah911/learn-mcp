@@ -131,13 +131,13 @@ describe("the sales tools only see the caller's company", () => {
     expect(result.content[0]?.text).toMatch(/no copy of the old flat spreadsheet/);
   });
 
-  it("ignores a company ID the model slips into the arguments", async () => {
+  it("refuses a company ID the model slips into the arguments", async () => {
     const result = await callAs(bob, "answer_business_question", {
       question: "top_customers",
       orgId: await orgIdOf(alice.userId),
       org_id: "org_demo",
     });
-    const rows = (result.structuredContent as { rows: unknown[] } | undefined)?.rows ?? [];
-    expect(rows).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
   });
 });

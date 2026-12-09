@@ -16,8 +16,8 @@ export default {
 
     if (pathname === MCP_ROUTE) {
       // Every /mcp request needs a valid access token. The guard checks it,
-      // looks up the caller's current role, and passes who they are on to the
-      // tools as authInfo (read in a tool with requireIdentity(ctx)).
+      // resolves the tenant context (company, user, current role, tier), and
+      // passes it on as authInfo. Tools receive it through registerTenantTool.
       return guardMcp(env, request, (req, authInfo) => mcpHandler.fetch(req, { authInfo }));
     }
 

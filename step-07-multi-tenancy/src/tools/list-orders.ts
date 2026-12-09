@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { decodeCursor, listOrders } from "../sales/orders";
@@ -10,7 +11,7 @@ const MAX_LIMIT = 50;
 
 // Filters are plain values; there is no company field (the company is the
 // one in the verified token) and nothing that could carry SQL.
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   from: fromSchema,
   to: toSchema,
   customer: z
@@ -37,7 +38,7 @@ const inputSchema = z.object({
   cursor: z
     .string()
     .min(1)
-    .max(200)
+    .max(400)
     .optional()
     .describe("To get the next page, the nextCursor from the previous call, with the same filters. Leave it out for the first page."),
 });
@@ -64,7 +65,8 @@ const outputSchema = z.object({
 });
 
 export function registerListOrders(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "list_orders",
     {
       title: "List orders",
@@ -83,11 +85,13 @@ export function registerListOrders(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ from, to, customer, product, limit, cursor }, ctx) => {
+    async ({ from, to, customer, product, limit, cursor }, tenant) => {
       if (from && to && from > to) {
         return toolError(`The date range is backwards: from ${from} is after to ${to}. Swap them and try again.`);
       }
-      const after = cursor === undefined ? null : decodeCursor(cursor);
+      const after = cursor === undefined ? null : decodeCursor(cursor, tenant);
+      // The same answer for a cursor that is broken and one made for another
+      // company or user, so the reply can't reveal whose a cursor was.
       if (cursor !== undefined && after === null) {
         return toolError("That cursor isn't valid. Call list_orders again without a cursor to start from the first page.");
       }
@@ -96,7 +100,7 @@ export function registerListOrders(server: McpServer, env: Env): void {
       const pageSize = limit ?? DEFAULT_LIMIT;
 
       return withStorage("list_orders", "Try again in a moment.", async () => {
-        const page = await forTenant(env, ctx, (db, { orgId }) => listOrders(db, orgId, filters, pageSize, after));
+        const page = await forTenant(env, tenant, (db) => listOrders(db, tenant, filters, pageSize, after));
 
         const described = [
           periodText(filters.from, filters.to),

@@ -1,8 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../src/auth/auth";
-import { currentRole } from "../src/auth/guard";
-import { requireIdentity } from "../src/auth/identity";
+import { requireTenant } from "../src/tenant/context";
+import { currentRole } from "../src/tenant/resolve";
 import { PROTOCOL_VERSION, rpcReply } from "./helpers";
 import { signInWithOAuth } from "./oauth";
 
@@ -108,14 +108,16 @@ describe("the caller's role", () => {
   });
 });
 
-describe("requireIdentity", () => {
-  it("returns the identity the guard attached", () => {
-    const identity = { userId: "u1", orgId: "o1", role: "member" as const };
-    const ctx = { http: { authInfo: { token: "t", clientId: "c", scopes: [], extra: identity } } };
-    expect(requireIdentity(ctx)).toEqual(identity);
+describe("requireTenant", () => {
+  it("returns the tenant context the guard attached", () => {
+    const tenant = { userId: "u1", orgId: "o1", role: "member", tier: "shared", requestId: crypto.randomUUID() };
+    const ctx = { http: { authInfo: { token: "t", clientId: "c", scopes: [], extra: tenant } } };
+    expect(requireTenant(ctx)).toEqual(tenant);
   });
 
-  it("fails closed when a request has no identity", () => {
-    expect(() => requireIdentity({})).toThrow(/no signed-in user/);
+  it("fails closed when a request has no tenant context, or half of one", () => {
+    expect(() => requireTenant({})).toThrow(/no signed-in user/);
+    const half = { http: { authInfo: { token: "t", clientId: "c", scopes: [], extra: { orgId: "o1" } } } };
+    expect(() => requireTenant(half)).toThrow(/no signed-in user/);
   });
 });

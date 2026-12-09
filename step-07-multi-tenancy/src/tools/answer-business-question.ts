@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { QUESTIONS, QUESTION_NAMES, rowsAsText, runQuestion } from "../sales/questions";
@@ -14,7 +15,7 @@ const MAX_ROWS = 60;
 // The model chooses a question by name. There is no field that could carry
 // SQL, a table or a column, and no company field: the company is the one in
 // the verified token.
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   question: z
     .enum(QUESTION_NAMES)
     .describe("Which business question to answer. Each one is a fixed, reviewed query; see the tool description."),
@@ -42,7 +43,8 @@ const outputSchema = z.object({
 const questionList = QUESTION_NAMES.map((name) => `${name} (${QUESTIONS[name].summary})`).join("; ");
 
 export function registerAnswerBusinessQuestion(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "answer_business_question",
     {
       title: "Answer a sales question",
@@ -63,14 +65,14 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
         openWorldHint: false,
       },
     },
-    async ({ question, year, limit }, ctx) => {
+    async ({ question, year, limit }, tenant) => {
       const q = QUESTIONS[question];
       const rowLimit = q.ranked ? (limit ?? DEFAULT_RANKED_LIMIT) : MAX_ROWS;
       const forYear = year ?? null;
 
       return withStorage("answer_business_question", "Try again in a moment.", async () => {
-        const { rows, truncated } = await forTenant(env, ctx, (db, { orgId }) =>
-          runQuestion(db, question, "normalized", orgId, forYear, rowLimit),
+        const { rows, truncated } = await forTenant(env, tenant, (db) =>
+          runQuestion(db, question, "normalized", tenant.orgId, forYear, rowLimit),
         );
 
         const heading = `${q.title}${forYear === null ? ", all time" : `, ${forYear}`}:`;

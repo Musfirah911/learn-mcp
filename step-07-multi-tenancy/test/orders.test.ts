@@ -35,14 +35,23 @@ beforeAll(async () => {
 
 describe("the cursor and the search pattern", () => {
   it("round-trips a cursor and rejects anything this server didn't make", () => {
+    const owner = { orgId: "org-a", userId: "user-a" };
     const cursor = { d: "2025-03-14", id: "42" };
-    expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
-    expect(encodeCursor(cursor)).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeCursor(encodeCursor(cursor, owner), owner)).toEqual(cursor);
+    expect(encodeCursor(cursor, owner)).toMatch(/^[A-Za-z0-9_-]+$/);
 
-    const forged = btoa(JSON.stringify({ d: "2025-03-14", id: "1; DROP TABLE orders", org: "x" }));
-    for (const bad of ["not a cursor", "", forged, btoa("[]"), btoa(JSON.stringify({ d: "yesterday", id: "1" }))]) {
-      expect(decodeCursor(bad), bad).toBeNull();
+    const forged = btoa(JSON.stringify({ d: "2025-03-14", id: "1; DROP TABLE orders", o: "org-a", u: "user-a" }));
+    const extra = btoa(JSON.stringify({ d: "2025-03-14", id: "1", o: "org-a", u: "user-a", org: "x" }));
+    const ownerless = btoa(JSON.stringify(cursor));
+    for (const bad of ["not a cursor", "", forged, extra, ownerless, btoa("[]"), btoa(JSON.stringify({ d: "yesterday", id: "1" }))]) {
+      expect(decodeCursor(bad, owner), bad).toBeNull();
     }
+  });
+
+  it("refuses a cursor made for another company or another user in the same company", () => {
+    const cursor = encodeCursor({ d: "2025-03-14", id: "42" }, { orgId: "org-a", userId: "user-a" });
+    expect(decodeCursor(cursor, { orgId: "org-b", userId: "user-a" })).toBeNull();
+    expect(decodeCursor(cursor, { orgId: "org-a", userId: "user-b" })).toBeNull();
   });
 
   it("escapes LIKE wildcards so they match themselves", () => {
@@ -174,12 +183,18 @@ describe("get_sales_summary", () => {
 });
 
 describe("another company", () => {
-  it("sees none of these orders, even with this company's cursor", async () => {
+  it("is refused this company's cursor, worded like a broken one, and sees none of these orders", async () => {
     const mine = (await list({ limit: 1 })).structuredContent!;
     expect(mine.nextCursor).not.toBeNull();
 
-    const theirs = (await list({ cursor: mine.nextCursor! }, stranger)).structuredContent!;
-    expect(theirs).toEqual({ orders: [], nextCursor: null, matching: { orders: 0, revenue: 0 } });
+    const theirs = await list({ cursor: mine.nextCursor! }, stranger);
+    const broken = await list({ cursor: "not-a-cursor" }, stranger);
+    expect(theirs.isError).toBe(true);
+    expect(theirs.structuredContent).toBeUndefined();
+    expect(theirs.content[0]!.text).toBe(broken.content[0]!.text);
+
+    const own = (await list({}, stranger)).structuredContent!;
+    expect(own).toEqual({ orders: [], nextCursor: null, matching: { orders: 0, revenue: 0 } });
 
     for (const group_by of ["month", "product", "customer"]) {
       const summary = (await summarize({ group_by }, stranger)).structuredContent!;

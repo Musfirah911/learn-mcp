@@ -218,13 +218,17 @@ describe("data matrix: every tool as Bob", () => {
     }
   });
 
-  it("gives Bob only his own orders with a cursor copied from Alice", async () => {
+  it("refuses Bob a cursor copied from Alice, worded like a broken cursor", async () => {
     const aliceFirst = (await answer(alice, { name: "list_orders", args: { limit: 5 } })).structuredContent as {
       nextCursor: string;
     };
-    const pages = await allPages(bob, aliceFirst.nextCursor);
-    for (const page of pages) expect(showsAlice(JSON.stringify(page))).toBe(false);
-  }, 300_000);
+    const copied = await callToolAs(bob.accessToken, "list_orders", { cursor: aliceFirst.nextCursor });
+    const broken = await callToolAs(bob.accessToken, "list_orders", { cursor: "not-a-cursor" });
+    expect(copied.isError).toBe(true);
+    expect(copied.structuredContent).toBeUndefined();
+    expect(copied.content[0]?.text).toBe(broken.content[0]?.text);
+    expect(showsAlice(JSON.stringify(copied))).toBe(false);
+  });
 
   it("can't order Alice's customer or product, and can't tell they exist", async () => {
     const text = async (args: Record<string, unknown>) => {

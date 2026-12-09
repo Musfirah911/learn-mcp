@@ -1,7 +1,8 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
-import { type AuthEnv, ORG_CLAIM, createAuth, mcpResource } from "./auth";
-import { type Identity, type Role, runAsIdentity } from "./identity";
+import { runAsTenant } from "../tenant/context";
+import { resolveTenant } from "../tenant/resolve";
+import { type AuthEnv, createAuth, mcpResource } from "./auth";
 
 type GuardEnv = AuthEnv & { AUTH_DB: D1Database };
 
@@ -14,12 +15,10 @@ type GuardEnv = AuthEnv & { AUTH_DB: D1Database };
  * whose resource_metadata points at /.well-known/oauth-protected-resource:
  * that header is how Claude and ChatGPT find out where to sign the user in.
  *
- * After that, we decide what the token means for this request:
- *   - userId is the token's subject (`sub`),
- *   - orgId is the company the user chose when connecting (the `org_id` claim),
- *   - role is read from the membership table now, on every request, so a user
- *     removed from the company or demoted loses access on their next call,
- *     even though their token is still valid.
+ * After that, the tenant module turns the token into this request's tenant
+ * context (company, user, current role, tier and a request ID). It re-checks
+ * membership on every request, so a removed or demoted user loses access on
+ * their next call even though their token is still valid.
  */
 export function guardMcp(
   env: GuardEnv,
@@ -31,51 +30,30 @@ export function guardMcp(
   const protectedHandler = requireMcpAuth(
     createAuth(env),
     async (req, claims) => {
-      const userId = claims.sub;
-      const orgId = claims[ORG_CLAIM];
-      if (typeof userId !== "string" || typeof orgId !== "string" || !userId || !orgId) {
-        return forbidden("This token doesn't name a user and a company. Disconnect the app and connect it again.");
+      const tenant = await resolveTenant(env.AUTH_DB, claims);
+      if ("refused" in tenant) {
+        return forbidden(
+          tenant.refused === "no_company_claim"
+            ? "This token doesn't name a user and a company. Disconnect the app and connect it again."
+            : "You are not a member of this company any more. Ask an admin to add you, then reconnect.",
+        );
       }
 
-      const role = await currentRole(env.AUTH_DB, userId, orgId);
-      if (!role) {
-        return forbidden("You are not a member of this company any more. Ask an admin to add you, then reconnect.");
-      }
-
-      const identity: Identity = { userId, orgId, role };
       const authInfo: AuthInfo = {
         token: bearerToken(req),
         clientId: typeof claims.azp === "string" ? claims.azp : "",
         scopes: typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [],
         ...(typeof claims.exp === "number" ? { expiresAt: claims.exp } : {}),
         resource: new URL(resource),
-        extra: identity,
+        extra: tenant,
       };
-      // Also keep the identity for this request's context-free callbacks.
-      return runAsIdentity(identity, () => serve(req, authInfo));
+      // Also keep the context for this request's context-free callbacks.
+      return runAsTenant(tenant, () => serve(req, authInfo));
     },
     { resource },
   );
 
   return protectedHandler(request);
-}
-
-/**
- * The user's role in the company right now, or null if they aren't a member.
- * Better Auth stores roles as a comma-separated list. "owner" is Better Auth's
- * built-in top role; we treat it as admin, since this server has only two roles.
- */
-export async function currentRole(db: D1Database, userId: string, orgId: string): Promise<Role | null> {
-  const row = await db
-    .prepare(`SELECT "role" FROM "member" WHERE "userId" = ? AND "organizationId" = ?`)
-    .bind(userId, orgId)
-    .first<{ role: string }>();
-  if (!row) return null;
-
-  const roles = row.role.split(",").map((r) => r.trim());
-  if (roles.includes("admin") || roles.includes("owner")) return "admin";
-  if (roles.includes("member")) return "member";
-  return null; // an unknown role gets no access rather than a guess
 }
 
 function bearerToken(request: Request): string {

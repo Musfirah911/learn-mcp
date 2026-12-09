@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { MAX_EXAMPLES, anomalyKinds, findAnomalies, flatRowCount } from "../sales/anomalies";
@@ -11,7 +12,7 @@ const MAX_ROWS = 60;
 /** Enough differences to make the point without flooding the model's context. */
 const MAX_DIFFERENCES = 20;
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   question: z
     .enum(COMPARABLE_QUESTIONS)
     .describe("Which business question to ask both designs. Only these six can be asked of the old spreadsheet."),
@@ -51,7 +52,8 @@ const outputSchema = z.object({
 type Difference = z.infer<typeof outputSchema>["differences"][number];
 
 export function registerCompareDesigns(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "compare_designs",
     {
       title: "Compare the flat and normalized designs",
@@ -70,24 +72,24 @@ export function registerCompareDesigns(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ question, year }, ctx) => {
+    async ({ question, year }, tenant) => {
       const q = QUESTIONS[question];
       const key = q.flat?.key ?? [];
       const forYear = year ?? null;
 
       return withStorage("compare_designs", "Try again in a moment.", () =>
-        forTenant(env, ctx, async (db, { orgId }) => {
-          if ((await flatRowCount(db, orgId)) === 0) {
+        forTenant(env, tenant, async (db) => {
+          if ((await flatRowCount(db, tenant.orgId)) === 0) {
             return toolError(
               "Your company has no copy of the old flat spreadsheet, so there is nothing to compare. The server's operator can copy the sample data into your company with `npm run neon:seed -- --org <company ID>`. You can still use answer_business_question and describe_schema.",
             );
           }
 
           // One connection, one question at a time: a pg Client runs queries in order anyway.
-          const normalized = await runQuestion(db, question, "normalized", orgId, forYear, MAX_ROWS);
-          const flat = await runQuestion(db, question, "flat", orgId, forYear, MAX_ROWS);
+          const normalized = await runQuestion(db, question, "normalized", tenant.orgId, forYear, MAX_ROWS);
+          const flat = await runQuestion(db, question, "flat", tenant.orgId, forYear, MAX_ROWS);
           const differences = diffRows(q.columns, key, normalized.rows, flat.rows);
-          const anomalies = await findAnomalies(db, orgId);
+          const anomalies = await findAnomalies(db, tenant.orgId);
 
           const period = forYear === null ? "all time" : String(forYear);
           const text = [

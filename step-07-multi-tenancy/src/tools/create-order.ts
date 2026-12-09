@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { type CreateOrderOutcome, createOrder } from "../sales/create-order";
@@ -90,7 +91,8 @@ function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): string {
 }
 
 export function registerCreateOrder(server: McpServer, env: Env): void {
-  server.registerTool(
+  registerTenantTool(
+    server,
     "create_order",
     {
       title: "Create an order",
@@ -113,7 +115,7 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ customer, items, order_date }, ctx) => {
+    async ({ customer, items, order_date }, tenant) => {
       // Rules that span fields, checked before touching the database.
       const seen = new Set<string>();
       const repeated = new Set<string>();
@@ -137,8 +139,8 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
 
       return withStorage("create_order", "Nothing was saved; try again in a moment.", async () => {
         // org_id comes only from the token, inside forTenant: the input has no field for it.
-        const outcome = await forTenant(env, ctx, (db, { orgId }) =>
-          createOrder(db, orgId, { customer, items, orderDate }),
+        const outcome = await forTenant(env, tenant, (db) =>
+          createOrder(db, tenant.orgId, { customer, items, orderDate }),
         );
         if (!outcome.ok) return toolError(notFound(outcome));
 

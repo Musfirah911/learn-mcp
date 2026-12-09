@@ -374,7 +374,7 @@ export type Design = "normalized" | "flat";
  * Runs one named question for one company and returns its rows, with
  * `truncated` set if there were more than `limit`.
  *
- * `orgId` must come from the verified token (requireIdentity), never from
+ * `orgId` must come from the tenant context, never from
  * tool input. Asks for one row more than the limit, to tell whether there
  * were more.
  */
