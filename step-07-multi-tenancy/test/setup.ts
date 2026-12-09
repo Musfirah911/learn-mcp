@@ -9,6 +9,7 @@ const testEnv = env as unknown as {
   AUTH_DB: D1Database;
   TEST_MIGRATIONS: D1Migration[];
   HYPERDRIVE: { connectionString: string };
+  HYPERDRIVE_ENTERPRISE_1?: { connectionString: string };
 };
 await applyD1Migrations(testEnv.AUTH_DB, testEnv.TEST_MIGRATIONS);
 
@@ -22,4 +23,12 @@ const connectorUrl = inject("connectorDatabaseUrl");
 testEnv.HYPERDRIVE = { connectionString: connectorUrl };
 if (testEnv.HYPERDRIVE.connectionString !== connectorUrl) {
   throw new Error("Couldn't point the HYPERDRIVE binding at the test database, so the tests stop here.");
+}
+
+// The enterprise binding points at the test run's second database, as the
+// same connector role, so the tenant router can be tested end to end.
+const enterpriseUrl = inject("enterpriseConnectorDatabaseUrl");
+testEnv.HYPERDRIVE_ENTERPRISE_1 = { connectionString: enterpriseUrl };
+if (testEnv.HYPERDRIVE_ENTERPRISE_1.connectionString !== enterpriseUrl) {
+  throw new Error("Couldn't point the HYPERDRIVE_ENTERPRISE_1 binding at the test database, so the tests stop here.");
 }

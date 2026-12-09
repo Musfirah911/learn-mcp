@@ -10,6 +10,9 @@ export default defineConfig(async () => {
   // this test run's own Neon database, as the connector role.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE =
     "postgresql://not-set:not-set@hyperdrive-set-by-test-setup.invalid:5432/none";
+  // The same for the enterprise database's binding, once wrangler.jsonc has it.
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 =
+    "postgresql://not-set:not-set@hyperdrive-set-by-test-setup.invalid:5432/none";
 
   // Read the D1 migrations here, in Node, so test/setup.ts can apply them to the
   // test runtime's own empty database before the tests run.

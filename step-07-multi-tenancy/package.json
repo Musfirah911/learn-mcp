@@ -13,8 +13,12 @@
     "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-07-auth --remote",
     "neon:migrate": "node --env-file=.env scripts/neon-migrate.ts",
     "neon:status": "node --env-file=.env scripts/neon-migrate.ts --status",
+    "neon:migrate:all": "node --env-file=.env scripts/neon-migrate-all.ts",
+    "neon:status:all": "node --env-file=.env scripts/neon-migrate-all.ts --status",
     "neon:seed": "node --env-file=.env scripts/neon-seed.ts",
     "neon:connector": "node --env-file=.env scripts/neon-connector.ts",
+    "tenants:list": "node --env-file=.env scripts/tenants.ts list",
+    "tenants:set": "node --env-file=.env scripts/tenants.ts set",
     "auth:companies:local": "wrangler d1 execute learn-mcp-step-07-auth --local --command \"SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId\"",
     "auth:companies:remote": "wrangler d1 execute learn-mcp-step-07-auth --remote --command \"SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId\""
   },

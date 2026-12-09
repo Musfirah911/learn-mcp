@@ -20,17 +20,16 @@
 
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
 
 const ROLE = "stockroom_connector";
 
-const url = process.env.NEON_MIGRATE_URL;
-if (!url) {
-  console.error("NEON_MIGRATE_URL is not set. Copy .env.example to .env and paste your Neon branch's owner connection string.");
-  process.exit(1);
-}
-
-const target = new URL(url);
-console.log(`Neon database: ${target.pathname.slice(1)} on ${target.hostname}`);
+// The shared database by default; `-- --db HYPERDRIVE_ENTERPRISE_1` for a
+// dedicated one in another Neon project. (A second database in the same
+// branch shares this branch's roles, so it needs no run of its own.)
+const database = databaseFromArgs();
+const url = database.url;
+console.log(`Neon database: ${describeDatabase(database)}`);
 
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
 client.on("error", (error) => console.error(`Database connection error: ${String(error)}`));

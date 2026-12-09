@@ -12,18 +12,17 @@ import { fileURLToPath } from "node:url";
 // pg is a CommonJS package, so Node needs the default import here.
 import pg from "pg";
 import { applyMigrations, migrationStatus } from "../db/migrate.ts";
+import { databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "db", "migrations");
 
-const url = process.env.NEON_MIGRATE_URL;
-if (!url) {
-  console.error("NEON_MIGRATE_URL is not set. Copy .env.example to .env and paste your Neon branch's connection string.");
-  process.exit(1);
-}
+// The shared database by default; `-- --db HYPERDRIVE_ENTERPRISE_1` for a
+// dedicated one. To migrate every tenant database, use npm run neon:migrate:all.
+const database = databaseFromArgs();
+const url = database.url;
 
 // Say which database we are about to change, without printing the password.
-const target = new URL(url);
-console.log(`Neon database: ${target.pathname.slice(1)} on ${target.hostname}`);
+console.log(`Neon database: ${describeDatabase(database)}`);
 
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
 client.on("error", (error) => console.error(`Database connection error: ${String(error)}`));

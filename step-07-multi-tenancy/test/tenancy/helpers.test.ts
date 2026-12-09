@@ -10,7 +10,7 @@ import { registerTenantTool } from "../../src/tenant/tool";
 
 /** A tenant context the way the guard makes one: parsed through the schema. */
 function tenant(orgId: string, userId: string): TenantContext {
-  return TenantContextSchema.parse({ orgId, userId, role: "member", tier: "shared", requestId: crypto.randomUUID() });
+  return TenantContextSchema.parse({ orgId, userId, role: "member", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() });
 }
 
 const a = tenant("org-a", "user-1");
@@ -63,7 +63,7 @@ describe("TenantEnvelope", () => {
 
 describe("the tenant context", () => {
   it("can't be made by hand: only the schema makes one", () => {
-    const handMade = { orgId: "org-b", userId: "user-1", role: "admin", tier: "shared", requestId: crypto.randomUUID() } as const;
+    const handMade = { orgId: "org-b", userId: "user-1", role: "admin", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() } as const;
     // @ts-expect-error A plain object is not a TenantContext; it has no brand.
     expect(tenantKey(handMade, "settings")).toBe("org:org-b:settings");
   });

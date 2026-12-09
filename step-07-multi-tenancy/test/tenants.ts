@@ -28,6 +28,53 @@ export type AliceIds = {
   spareProductId: string;
 };
 
+/**
+ * Puts a company in the tenants catalog of the shared test database (as the
+ * owner, the way `npm run tenants:set` does), replacing any row it had. The
+ * Worker refuses a company with no row, so signInWithOAuth registers every
+ * test user's company as shared; a test can move one to enterprise or remove it.
+ */
+export async function setTenant(
+  orgId: string,
+  placement: { tier: "shared" } | { tier: "enterprise"; dbBinding: string } | null,
+): Promise<void> {
+  await withOwnerDb(async (db) => {
+    await db.query("BEGIN");
+    try {
+      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
+      await db.query(`DELETE FROM public.tenants WHERE org_id = $1`, [orgId]);
+      if (placement) {
+        await db.query(`INSERT INTO public.tenants (org_id, tier, db_binding) VALUES ($1, $2, $3)`, [
+          orgId,
+          placement.tier,
+          placement.tier === "enterprise" ? placement.dbBinding : null,
+        ]);
+      }
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+/** Adds a company to the catalog as shared, leaving an existing row as it is. */
+export async function ensureTenant(orgId: string): Promise<void> {
+  await withOwnerDb(async (db) => {
+    await db.query("BEGIN");
+    try {
+      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
+      await db.query(`INSERT INTO public.tenants (org_id, tier) VALUES ($1, 'shared') ON CONFLICT (org_id) DO NOTHING`, [
+        orgId,
+      ]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}
+
 /** True if the text shows any of Alice's marker rows. */
 export function showsAlice(text: string): boolean {
   return text.toLowerCase().includes(ALICE_MARKER.toLowerCase()) || text.includes(ALICE_ORDER_NO);

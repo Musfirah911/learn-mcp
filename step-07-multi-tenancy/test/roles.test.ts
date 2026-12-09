@@ -14,6 +14,7 @@ const TENANT_TABLES = [
   "public.order_items",
   "public.orders",
   "public.products",
+  "public.tenants", // the catalog, migration 0008
   "staging.flat_sales",
   "staging.order_lines_2nf",
   "staging.orders_2nf",
@@ -30,6 +31,7 @@ const EXPECTED_GRANTS = [
   "public.orders INSERT",
   "public.orders SELECT",
   "public.products SELECT",
+  "public.tenants SELECT", // read only: rows are written by the owner (migration 0008)
   "staging.flat_sales SELECT",
 ];
 

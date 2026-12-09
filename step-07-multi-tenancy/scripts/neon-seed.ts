@@ -12,6 +12,7 @@
 
 import pg from "pg";
 import { copyDemoCompany } from "../db/seed.ts";
+import { databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
 
 const flag = process.argv.indexOf("--org");
 const orgId = flag >= 0 ? process.argv[flag + 1] : undefined;
@@ -21,14 +22,11 @@ if (!orgId) {
   process.exit(1);
 }
 
-const url = process.env.NEON_MIGRATE_URL;
-if (!url) {
-  console.error("NEON_MIGRATE_URL is not set. Copy .env.example to .env and paste your Neon branch's connection string.");
-  process.exit(1);
-}
-
-const target = new URL(url);
-console.log(`Neon database: ${target.pathname.slice(1)} on ${target.hostname}`);
+// Seed into the database the company is routed to: the shared one by default,
+// or `--db HYPERDRIVE_ENTERPRISE_1` for an enterprise company.
+const database = databaseFromArgs();
+const url = database.url;
+console.log(`Neon database: ${describeDatabase(database)}`);
 
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
 client.on("error", (error) => console.error(`Database connection error: ${String(error)}`));

@@ -110,7 +110,7 @@ describe("the caller's role", () => {
 
 describe("requireTenant", () => {
   it("returns the tenant context the guard attached", () => {
-    const tenant = { userId: "u1", orgId: "o1", role: "member", tier: "shared", requestId: crypto.randomUUID() };
+    const tenant = { userId: "u1", orgId: "o1", role: "member", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() };
     const ctx = { http: { authInfo: { token: "t", clientId: "c", scopes: [], extra: tenant } } };
     expect(requireTenant(ctx)).toEqual(tenant);
   });

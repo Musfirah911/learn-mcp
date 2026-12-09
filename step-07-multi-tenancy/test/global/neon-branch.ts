@@ -9,6 +9,8 @@ const API = "https://console.neon.tech/api/v2";
 
 /** The test database's name inside the throwaway branch. */
 export const TEST_DATABASE = "stockroom_test";
+/** The stand-in for an enterprise company's own database, in the same branch. */
+export const TEST_ENTERPRISE_DATABASE = "stockroom_test_enterprise";
 
 export type NeonTestConfig = {
   apiKey: string;
@@ -99,35 +101,41 @@ export async function createTestBranch(config: NeonTestConfig): Promise<TestBran
   try {
     await waitFor(config, created.operations);
 
-    // The new database is owned by the same role that owns the parent's
-    // databases (normally neondb_owner), like the migrations' role in production.
-    const { databases } = await neon<{ databases: { name: string; owner_name: string }[] }>(
-      config,
-      "GET",
-      `/projects/${config.projectId}/branches/${branchId}/databases`,
-    );
-    const owner = databases[0]?.owner_name;
-    if (!owner) throw new Error(`Branch ${config.parentBranch} has no database, so the test can't tell which role to use.`);
-
-    const db = await neon<{ operations: Operation[] }>(
-      config,
-      "POST",
-      `/projects/${config.projectId}/branches/${branchId}/databases`,
-      { database: { name: TEST_DATABASE, owner_name: owner } },
-    );
-    await waitFor(config, db.operations);
-
-    const query = new URLSearchParams({ branch_id: branchId, database_name: TEST_DATABASE, role_name: owner });
-    const { uri } = await neon<{ uri: string }>(
-      config,
-      "GET",
-      `/projects/${config.projectId}/connection_uri?${query}`,
-    );
-    return { branchId, branchName, connectionUri: uri };
+    const connectionUri = await createTestDatabase(config, branchId, TEST_DATABASE);
+    return { branchId, branchName, connectionUri };
   } catch (error) {
     await deleteTestBranch(config, branchId).catch(() => {});
     throw error;
   }
+}
+
+/**
+ * Adds an empty database to the test branch and returns its owner connection
+ * string. The test run makes two: the shared tier's, and one standing in for
+ * an enterprise company's own database.
+ */
+export async function createTestDatabase(config: NeonTestConfig, branchId: string, name: string): Promise<string> {
+  // The new database is owned by the same role that owns the parent's
+  // databases (normally neondb_owner), like the migrations' role in production.
+  const { databases } = await neon<{ databases: { name: string; owner_name: string }[] }>(
+    config,
+    "GET",
+    `/projects/${config.projectId}/branches/${branchId}/databases`,
+  );
+  const owner = databases[0]?.owner_name;
+  if (!owner) throw new Error(`Branch ${config.parentBranch} has no database, so the test can't tell which role to use.`);
+
+  const db = await neon<{ operations: Operation[] }>(
+    config,
+    "POST",
+    `/projects/${config.projectId}/branches/${branchId}/databases`,
+    { database: { name, owner_name: owner } },
+  );
+  await waitFor(config, db.operations);
+
+  const query = new URLSearchParams({ branch_id: branchId, database_name: name, role_name: owner });
+  const { uri } = await neon<{ uri: string }>(config, "GET", `/projects/${config.projectId}/connection_uri?${query}`);
+  return uri;
 }
 
 export async function deleteTestBranch(config: NeonTestConfig, branchId: string): Promise<void> {

@@ -1,8 +1,13 @@
 import { ORG_CLAIM } from "../auth/auth";
-import { type Role, type TenantContext, TenantContextSchema, type Tier } from "./context";
+import { type DbEnv, readTenantCatalog } from "../db/client";
+import { type Role, type TenantContext, TenantContextSchema } from "./context";
+import { type EnterpriseBinding, isEnterpriseBinding } from "./databases";
 
 /** Why a request gets no tenant context. The guard turns each into a 403. */
-export type TenantRefusal = "no_company_claim" | "not_a_member";
+export type TenantRefusal = "no_company_claim" | "not_a_member" | "not_onboarded" | "misconfigured";
+
+/** What resolveTenant needs: D1 for membership, the shared database for the catalog. */
+export type ResolveEnv = { AUTH_DB: D1Database } & Pick<DbEnv, "HYPERDRIVE">;
 
 /**
  * Turns a verified token's claims into this request's tenant context.
@@ -16,11 +21,14 @@ export type TenantRefusal = "no_company_claim" | "not_a_member";
  *   - role is read from the membership table now, on every request, so a user
  *     removed from the company or demoted loses access on their next call,
  *     even though their token is still valid,
- *   - tier says where the company's data lives,
+ *   - tier and dbBinding say where the company's data lives, read from the
+ *     tenants catalog on every request. A company with no catalog row is
+ *     refused (fail closed, lesson 19.11), and so is one whose row names a
+ *     binding that isn't on the fixed list,
  *   - requestId ties this request's log lines together.
  */
 export async function resolveTenant(
-  db: D1Database,
+  env: ResolveEnv,
   claims: Record<string, unknown>,
 ): Promise<TenantContext | { refused: TenantRefusal }> {
   const userId = claims.sub;
@@ -29,14 +37,17 @@ export async function resolveTenant(
     return { refused: "no_company_claim" };
   }
 
-  const role = await currentRole(db, userId, orgId);
+  const role = await currentRole(env.AUTH_DB, userId, orgId);
   if (!role) return { refused: "not_a_member" };
+
+  const placement = await placementOf(env, orgId);
+  if ("refused" in placement) return placement;
 
   return TenantContextSchema.parse({
     orgId,
     userId,
     role,
-    tier: tierOf(orgId),
+    ...placement,
     requestId: crypto.randomUUID(),
   });
 }
@@ -59,11 +70,22 @@ export async function currentRole(db: D1Database, userId: string, orgId: string)
   return null; // an unknown role gets no access rather than a guess
 }
 
+type Placement = { tier: "shared"; dbBinding: null } | { tier: "enterprise"; dbBinding: EnterpriseBinding };
+
 /**
- * Where a company's data lives. Every company is in the shared tier for now:
- * the tenants catalog and the router to a dedicated database come next
- * (TENANCY.md section 2), and only this function changes then.
+ * Where a company's data lives, from its row in the tenants catalog.
+ * Refuses rather than guesses: no row, an unknown tier, or a binding that
+ * isn't on the fixed list all mean the company can't be served. Never falls
+ * back to the shared tier.
  */
-function tierOf(_orgId: string): Tier {
-  return "shared";
+async function placementOf(env: ResolveEnv, orgId: string): Promise<Placement | { refused: TenantRefusal }> {
+  const row = await readTenantCatalog(env, orgId);
+  if (!row) return { refused: "not_onboarded" };
+  if (row.tier === "shared" && row.db_binding === null) return { tier: "shared", dbBinding: null };
+  if (row.tier === "enterprise" && row.db_binding !== null && isEnterpriseBinding(row.db_binding)) {
+    return { tier: "enterprise", dbBinding: row.db_binding };
+  }
+  // The company only, never the row: an operator must fix the catalog.
+  console.error(JSON.stringify({ event: "tenant_catalog_invalid", orgId }));
+  return { refused: "misconfigured" };
 }

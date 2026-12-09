@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import type { TenantContext } from "../tenant/context";
+import { type RouterEnv, connectionStringFor } from "../tenant/router";
 
 /**
  * The only file in src/ that imports the database driver, and the only one
@@ -16,8 +17,11 @@ import type { TenantContext } from "../tenant/context";
  * which Workers support.
  */
 
-/** What forTenant needs from the Worker's env: the Hyperdrive binding. */
-export type DbEnv = { HYPERDRIVE: { connectionString: string } };
+/**
+ * What forTenant needs from the Worker's env: the shared HYPERDRIVE binding
+ * and any enterprise bindings. The tenant router picks one.
+ */
+export type DbEnv = RouterEnv;
 
 /** A connected client, as tools see it. Only `query` is needed. */
 export type Db = Pick<Client, "query">;
@@ -33,13 +37,42 @@ export type Db = Pick<Client, "query">;
  * session-level SET would be the bug lesson 19.9 warns about.
  *
  * If `run` throws, the transaction rolls back, so a write never half-succeeds.
+ *
+ * Which database: the tenant router decides from the context's tier, the
+ * shared one or the company's own. The company is set the same way in both,
+ * so row-level security guards the dedicated database too.
  */
 export async function forTenant<T>(env: DbEnv, tenant: TenantContext, run: (db: Db) => Promise<T>): Promise<T> {
-  return withClient(env.HYPERDRIVE.connectionString, async (db) => {
+  return inCompanyTransaction(connectionStringFor(env, tenant), tenant.orgId, run);
+}
+
+/** A company's row in the tenants catalog (migration 0008). */
+export type CatalogRow = { tier: string; db_binding: string | null };
+
+/**
+ * Reads the company's row from the tenants catalog in the shared database,
+ * or null if it has none. Called once per request by resolveTenant, before
+ * there is a tenant context, with the orgId from the verified token. The
+ * catalog is under row-level security too, so this transaction can see only
+ * this company's own row.
+ */
+export async function readTenantCatalog(env: Pick<DbEnv, "HYPERDRIVE">, orgId: string): Promise<CatalogRow | null> {
+  return inCompanyTransaction(env.HYPERDRIVE.connectionString, orgId, async (db) => {
+    const { rows } = await db.query<CatalogRow>(
+      `SELECT tier, db_binding FROM public.tenants WHERE org_id = $1`,
+      [orgId],
+    );
+    return rows[0] ?? null;
+  });
+}
+
+/** The one place that sets the company: one transaction, then commit. */
+async function inCompanyTransaction<T>(connectionString: string, orgId: string, run: (db: Db) => Promise<T>): Promise<T> {
+  return withClient(connectionString, async (db) => {
     await db.query("BEGIN");
     try {
       // The company is a parameter, never pasted into the SQL text.
-      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenant.orgId]);
+      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
       const result = await run(db);
       await db.query("COMMIT");
       return result;

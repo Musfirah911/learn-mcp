@@ -50,11 +50,21 @@
 	// Locally, `npm run dev` connects straight to your step-07-dev branch instead:
 	// set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in .env (see
 	// .env.example). Never put that string (it holds a password) in this file.
+	// HYPERDRIVE_ENTERPRISE_1 works the same way, with
+	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 for dev.
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
 			// PLACEHOLDER: replace with the id `wrangler hyperdrive create learn-mcp-step-07` prints.
-			"id": "df7fa62678674b939259484d31b2ea6"
+			"id": "f9c0b4f6dd0f4b5e91fdd7656298f9e2"
+		},
+		// The enterprise company's own database (stockroom_enterprise_1 on the step-07
+		// branch), also as stockroom_connector with caching off. The tenant router picks
+		// it from the tenants catalog; tools never name it. Add a binding here only
+		// together with its name in src/tenant/databases.ts.
+		{
+			"binding": "HYPERDRIVE_ENTERPRISE_1",
+			"id": "e58491941ba34eddb2210eecd9bfc6b9"
 		}
 	]
 }

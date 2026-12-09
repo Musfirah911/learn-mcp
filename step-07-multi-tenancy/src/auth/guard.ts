@@ -1,10 +1,10 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { runAsTenant } from "../tenant/context";
-import { resolveTenant } from "../tenant/resolve";
+import { type ResolveEnv, type TenantRefusal, resolveTenant } from "../tenant/resolve";
 import { type AuthEnv, createAuth, mcpResource } from "./auth";
 
-type GuardEnv = AuthEnv & { AUTH_DB: D1Database };
+type GuardEnv = AuthEnv & ResolveEnv;
 
 /**
  * Lets a request through to /mcp only with a valid access token.
@@ -30,14 +30,8 @@ export function guardMcp(
   const protectedHandler = requireMcpAuth(
     createAuth(env),
     async (req, claims) => {
-      const tenant = await resolveTenant(env.AUTH_DB, claims);
-      if ("refused" in tenant) {
-        return forbidden(
-          tenant.refused === "no_company_claim"
-            ? "This token doesn't name a user and a company. Disconnect the app and connect it again."
-            : "You are not a member of this company any more. Ask an admin to add you, then reconnect.",
-        );
-      }
+      const tenant = await resolveTenant(env, claims);
+      if ("refused" in tenant) return forbidden(REFUSALS[tenant.refused]);
 
       const authInfo: AuthInfo = {
         token: bearerToken(req),
@@ -55,6 +49,13 @@ export function guardMcp(
 
   return protectedHandler(request);
 }
+
+const REFUSALS: Record<TenantRefusal, string> = {
+  no_company_claim: "This token doesn't name a user and a company. Disconnect the app and connect it again.",
+  not_a_member: "You are not a member of this company any more. Ask an admin to add you, then reconnect.",
+  not_onboarded: "This company isn't set up on Stockroom yet. Ask Stockroom support to finish setting it up.",
+  misconfigured: "This company's data can't be reached right now. Stockroom support has to fix its setup.",
+};
 
 function bearerToken(request: Request): string {
   const header = request.headers.get("Authorization") ?? "";

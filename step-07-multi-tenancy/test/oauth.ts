@@ -1,4 +1,5 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
+import { ensureTenant } from "./tenants";
 
 /**
  * Signs a user in through the real OAuth flow, the way Claude or ChatGPT does,
@@ -25,6 +26,14 @@ export async function signInWithOAuth(email: string, password = "test-password-1
   await expectOk(response, "sign-in");
   const { user } = (await response.json()) as { user: { id: string } };
   const cookie = sessionCookie(response);
+
+  // The Worker refuses a company that isn't in the tenants catalog, so put
+  // the user's companies in it as shared, as an operator would at onboarding.
+  const { results } = await (env as unknown as Env).AUTH_DB
+    .prepare(`SELECT "organizationId" FROM "member" WHERE "userId" = ?`)
+    .bind(user.id)
+    .all<{ organizationId: string }>();
+  for (const { organizationId } of results) await ensureTenant(organizationId);
 
   // 2. Register a public client (no secret), as an MCP client would.
   response = await authPost("/oauth2/register", {

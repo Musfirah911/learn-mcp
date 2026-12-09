@@ -14,7 +14,13 @@ import { join } from "node:path";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
 import { applyMigrations, readMigrations } from "../../db/migrate.ts";
-import { type NeonTestConfig, createTestBranch, deleteTestBranch } from "./neon-branch.ts";
+import {
+  type NeonTestConfig,
+  TEST_ENTERPRISE_DATABASE,
+  createTestBranch,
+  createTestDatabase,
+  deleteTestBranch,
+} from "./neon-branch.ts";
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const root = project.config.root;
@@ -25,8 +31,14 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   const migrationsDir = join(root, "db", "migrations");
   let connectorUrl: string;
+  let enterpriseOwnerUrl: string;
   try {
+    // The shared tier's database, then a second one in the same branch that
+    // stands in for an enterprise company's own database. Both get the same
+    // migrations, exactly as `npm run neon:migrate:all` does.
     await migrate(branch.connectionUri, migrationsDir);
+    enterpriseOwnerUrl = await createTestDatabase(config, branch.branchId, TEST_ENTERPRISE_DATABASE);
+    await migrate(enterpriseOwnerUrl, migrationsDir);
     connectorUrl = await connectorConnectionString(branch.connectionUri);
   } catch (error) {
     await deleteTestBranch(config, branch.branchId).catch(() => {});
@@ -40,6 +52,10 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // rows, checking the migrations, and the bypass query check.
   project.provide("connectorDatabaseUrl", connectorUrl);
   project.provide("ownerDatabaseUrl", branch.connectionUri);
+  // Roles belong to the branch, so the connector's password works in both
+  // databases; only the database name in the string differs.
+  project.provide("enterpriseConnectorDatabaseUrl", withDatabase(connectorUrl, TEST_ENTERPRISE_DATABASE));
+  project.provide("enterpriseOwnerDatabaseUrl", enterpriseOwnerUrl);
   // The Workers runtime can't read the files itself, so pass their names on.
   project.provide("migrationFiles", (await readMigrations(migrationsDir)).map((m) => m.file));
 
@@ -87,6 +103,13 @@ async function connectorConnectionString(ownerUrl: string): Promise<string> {
   } finally {
     await client.end().catch(() => {});
   }
+}
+
+/** The same connection string, for another database on the same server. */
+function withDatabase(connectionString: string, database: string): string {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  return url.toString();
 }
 
 /** Connects, retrying while the new branch's compute starts, then migrates. */

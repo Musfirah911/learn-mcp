@@ -47,13 +47,13 @@ The company never comes from a tool argument, a header, a URL, a cursor or the m
 
 The server has seven tools and **no resources, no prompts and no KV binding**. Nothing keeps a company in module-level state.
 
-**Status.** Done: the tenant module (`src/tenant/`), every tool registered through `registerTenantTool` with strict inputs, the cursor bound to its owner, the per-call log line, and the `list_company_members` log fix. Still to do: the tenants catalog and router (until then `tier` is `"shared"` for every company), settings and member tools, KV, and the error-log fields in 4.6.
+**Status.** Done: the tenant module (`src/tenant/`), every tool registered through `registerTenantTool` with strict inputs, the cursor bound to its owner, the per-call log line, the `list_company_members` log fix, the tenants catalog (migration 0008) and the tenant router (`src/tenant/router.ts`), and `npm run neon:migrate:all`. Still to do: settings and member tools, KV, and the error-log fields in 4.6.
 
 ### 4.1 Request context
 
 | Where | Today | Plan |
 | --- | --- | --- |
-| `src/auth/guard.ts` | Checks the token, then calls `resolveTenant` | **Done.** `src/tenant/resolve.ts` returns a branded, read-only `TenantContext { orgId, userId, role, tier, requestId }` or a refusal (403). Membership and role are read from D1 on every request. `requestId` is a fresh UUID. `tier` is `"shared"` until the catalog; then a company with no catalog row is refused (fail closed, lesson 19.11). |
+| `src/auth/guard.ts` | Checks the token, then calls `resolveTenant` | **Done.** `src/tenant/resolve.ts` returns a branded, read-only `TenantContext { orgId, userId, role, tier, requestId }` or a refusal (403). Membership and role are read from D1 on every request. `requestId` is a fresh UUID. `tier` and `dbBinding` come from the tenants catalog on every request; a company with no row, or a row naming a binding not in `src/tenant/databases.ts`, is refused with a 403 (fail closed, lesson 19.11). |
 | `src/tenant/context.ts` | Replaces `src/auth/identity.ts` | **Done.** `requireTenant(ctx)` and `currentTenant()`, both from one Zod schema. The schema is branded, so only the guard's parse makes a `TenantContext`; a hand-built object doesn't type-check. |
 | `src/tenant/tool.ts` | – | **Done.** `registerTenantTool` hands every tool `(args, tenant, ctx)`, refuses to register a tool whose input isn't `z.strictObject`, and writes the per-call log line. A test checks no tool calls `server.registerTool` directly. |
 | `src/tenant/keys.ts` | – | **Done.** `tenantKey`, `tenantObjectName` and `TenantEnvelope` (see 4.5 and 4.8). |
@@ -82,9 +82,9 @@ Every tool keeps the explicit `WHERE org_id = $1` in `src/sales/` as well as RLS
 
 | Where | Today | Plan |
 | --- | --- | --- |
-| `src/db/client.ts` `forTenant` | One `HYPERDRIVE` binding; takes the `TenantContext` (was the handler's `ctx`); `BEGIN`, `set_config('app.tenant_id', $1, true)`, run, `COMMIT` | Asks the tenant router for the connection string: shared tier → `HYPERDRIVE`; enterprise → the binding named in the catalog, checked against a fixed list of known bindings. Still sets the company per transaction in **both** tiers. Still the only file that imports `pg` or opens a transaction. |
+| `src/db/client.ts` `forTenant` | One `HYPERDRIVE` binding; takes the `TenantContext` (was the handler's `ctx`); `BEGIN`, `set_config('app.tenant_id', $1, true)`, run, `COMMIT` | **Done.** Asks the tenant router (`src/tenant/router.ts`) for the connection string: shared tier → `HYPERDRIVE`; enterprise → the binding in the context, from the fixed list in `src/tenant/databases.ts`; a missing binding throws, never falls back to shared. Still sets the company per transaction in **both** tiers, through one private helper. Still the only file that imports `pg` or opens a transaction. `test/tenancy/router.test.ts` checks no file in `src/tools/` or `src/sales/` mentions the tier, a binding or the router. |
 | `withClient` | Opens a client with no company | Stays private to the database module; tools can't call it. |
-| Tenants catalog (new) | – | `public.tenants (org_id PK, tier 'shared' or 'enterprise', db_binding NULL or a binding name, CHECK that they agree)` in the shared Neon database, under the same RLS policy, so the connector can read only the caller's own row. Written only by an owner script. |
+| Tenants catalog | **Done** (migration 0008, `readTenantCatalog`, `npm run tenants:set` / `tenants:list`) | `public.tenants (org_id PK, tier 'shared' or 'enterprise', db_binding NULL or a binding name, CHECK that they agree)` in the shared Neon database, under the same RLS policy, so the connector can read only the caller's own row. Written only by an owner script. |
 | `company_settings` (new) | – | One row per company, `org_id` in the key, RLS forced, created for every company (no shared default). |
 
 ### 4.4 Resources and prompts
@@ -112,7 +112,7 @@ Not-found answers must be identical whether a record belongs to another company 
 
 | Where | Today | Plan |
 | --- | --- | --- |
-| `scripts/neon-migrate.ts`, `db/migrate.ts` | Owner connection to one database from `NEON_MIGRATE_URL` | New script that runs the same migrations across every tenant database (the shared one plus each dedicated one, from a git-ignored list of owner connection strings) and stops on the first failure, showing which database is at which version. |
+| `scripts/neon-migrate.ts`, `db/migrate.ts` | Owner connection to one database from `NEON_MIGRATE_URL` | **Done:** `npm run neon:migrate:all` (and `neon:status:all`) checks every tenant database first, then applies the same migrations to each, shared first, stopping at the first failure and printing each database's version. Owner strings come from `.env` (`NEON_MIGRATE_URL` and `NEON_MIGRATE_URL_<binding>`); it refuses to start if one is missing. The single-database scripts take `-- --db <binding>`. |
 | `scripts/neon-connector.ts` | Creates the connector role on one database | Run per tenant database, so each dedicated database has its own connector role without `BYPASSRLS`. |
 | `db/seed.ts`, `scripts/neon-seed.ts` | Sets the company per transaction | Unchanged; seed the dedicated company into its own database. |
 | Queues, Workflows, tasks, events | None yet | **Done:** the `TenantEnvelope { orgId, userId, requestId }` type and `tenantObjectName(ctx)` for Durable Objects now, with unit tests, so steps 11 to 15 use them from the start. Handlers will re-check membership and role before each consequential action. |

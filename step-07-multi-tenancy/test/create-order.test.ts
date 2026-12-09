@@ -148,6 +148,7 @@ describe("create_order is all or nothing", () => {
       orgId,
       role: "admin",
       tier: "shared",
+      dbBinding: null,
       requestId: crypto.randomUUID(),
     });
     const env = { HYPERDRIVE: { connectionString: inject("connectorDatabaseUrl") } };

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { ENTERPRISE_BINDINGS } from "./databases";
 
 /**
  * The tenant context: who is calling, for which company, with what rights.
@@ -25,9 +26,16 @@ export const TenantContextSchema = z
     userId: z.string().min(1),
     role: z.enum(["admin", "member"]),
     // shared: shared tables with row-level security. enterprise: the company's
-    // own Neon database. See TENANCY.md.
+    // own Neon database. See TENANCY.md. Read from the tenants catalog on every
+    // request. Only the tenant router uses tier and dbBinding; tools never do.
     tier: z.enum(["shared", "enterprise"]),
+    // The Hyperdrive binding of an enterprise company's own database, from the
+    // fixed list in databases.ts. Always null for the shared tier.
+    dbBinding: z.enum(ENTERPRISE_BINDINGS).nullable(),
     requestId: z.uuid(),
+  })
+  .refine((t) => (t.tier === "shared") === (t.dbBinding === null), {
+    message: "A shared company has no database binding, and an enterprise company must have one.",
   })
   .readonly()
   .brand<"TenantContext">();
