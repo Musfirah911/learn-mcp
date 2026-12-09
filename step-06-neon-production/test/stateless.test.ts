@@ -19,7 +19,7 @@ type ListedTool = {
 // What hosts read before any call: the annotations drive their permission
 // prompts, so a wrong hint is a safety bug, not a cosmetic one.
 describe("tool list", () => {
-  it("lists the admin tool and the five sales tools, each with a title, output schema and read-only hints", async () => {
+  it("lists the admin tool and the sales tools, each with a title, output schema and the right hints", async () => {
     const { tools } = await rpc<{ tools: ListedTool[] }>("tools/list", {});
     expect(tools.map((t) => t.name)).toEqual([
       "list_company_members",
@@ -28,12 +28,19 @@ describe("tool list", () => {
       "compare_designs",
       "list_orders",
       "get_sales_summary",
+      "create_order",
     ]);
 
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
       expect(tool.outputSchema, tool.name).toBeDefined();
-      expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      // create_order is the one write: it adds an order, never changes or
+      // deletes one, and calling it twice makes two orders.
+      const expected =
+        tool.name === "create_order"
+          ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+          : { readOnlyHint: true, destructiveHint: false };
+      expect(tool.annotations, tool.name).toMatchObject(expected);
     }
   });
 

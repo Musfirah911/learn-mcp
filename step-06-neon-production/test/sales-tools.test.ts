@@ -44,6 +44,11 @@ describe("the tool list", () => {
       expect(tool?.annotations?.readOnlyHint, name).toBe(true);
       expect(Object.keys(tool?.inputSchema.properties ?? {}).sort(), name).toEqual(inputs);
     }
+
+    // The one write: no field for a company, a customer id or a price.
+    const create = tools.get("create_order");
+    expect(create?.annotations?.readOnlyHint).toBe(false);
+    expect(Object.keys(create?.inputSchema.properties ?? {}).sort()).toEqual(["customer", "items", "order_date"]);
   });
 
   it("lists exactly the questions that have a flat version as comparable", () => {
