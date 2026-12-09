@@ -1,0 +1,60 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-07",
+	"main": "src/index.ts",
+	// Today's date in UTC. A local date ahead of UTC is rejected as "in the future".
+	// No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+	"compatibility_date": "2026-12-09",
+	// Some packages import Zod as "zod" and others as "zod/v4". Wrangler's bundler
+	// then includes Zod twice, and objects made by one copy fail checks in the other
+	// ("ZodLazy is not a constructor" at startup). Pointing "zod/v4" at "zod" keeps
+	// one copy. Both names are the same Zod 4 API, so nothing else changes.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// Plain settings, not secrets. BETTER_AUTH_SECRET is a secret: it goes in .dev.vars
+	// locally and `wrangler secret put` for the deployed Worker. The Worker holds no
+	// Neon connection string at all: it reaches Neon through the HYPERDRIVE binding
+	// below. The KV notes from steps 2 to 4 are gone, so there is no KV binding.
+	"vars": {
+		// This Worker's public origin: the OAuth issuer, and /mcp is the token audience.
+		// .dev.vars overrides it with http://localhost:8787 for `npm run dev`.
+		"BETTER_AUTH_URL": "https://learn-mcp-step-07.mirealliora.workers.dev",
+		// AI apps whose Client ID Metadata Documents we fetch (and their subdomains).
+		// Other clients can still connect through Dynamic Client Registration.
+		"CIMD_ALLOWED_HOSTS": "claude.ai,claude.com,chatgpt.com,openai.com"
+	},
+	"observability": {
+		"enabled": true
+	},
+	// Sign-in data only (users, sessions, companies, OAuth clients), used by Better Auth.
+	// Business data never goes here. This is step 7's own database, not shared with any
+	// other step. Local dev and tests use a local simulated database instead.
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-07-auth",
+			"database_id": "700a1b1e-2500-4e53-b828-f781b1901160",
+			// Better Auth's schema, as numbered SQL files.
+			"migrations_dir": "migrations"
+		}
+	],
+	// Business data in Neon, reached through Hyperdrive, which keeps a pool of warm
+	// connections to the step-07 branch so each request doesn't pay for a new
+	// TLS connection and login. The Hyperdrive config connects as stockroom_connector
+	// (no BYPASSRLS, so row-level security applies), with query caching turned off:
+	//   npx wrangler hyperdrive create learn-mcp-step-07 --connection-string="<connector string>" --caching-disabled
+	// Then replace the id below with the one it prints.
+	//
+	// Locally, `npm run dev` connects straight to your step-07-dev branch instead:
+	// set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in .env (see
+	// .env.example). Never put that string (it holds a password) in this file.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			// PLACEHOLDER: replace with the id `wrangler hyperdrive create learn-mcp-step-07` prints.
+			"id": "df7fa62678674b939259484d31b2ea6"
+		}
+	]
+}

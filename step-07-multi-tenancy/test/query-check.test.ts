@@ -1,0 +1,166 @@
+/// <reference types="vite/client" />
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Db } from "../src/db/client";
+import { findAnomalies, flatRowCount } from "../src/sales/anomalies";
+import { createOrder } from "../src/sales/create-order";
+import { type OrderFilters, decodeCursor, listOrders } from "../src/sales/orders";
+import { SUMMARY_GROUPS, salesSummary } from "../src/sales/orders";
+import { QUESTIONS, QUESTION_NAMES, runQuestion } from "../src/sales/questions";
+import { describeTables } from "../src/sales/schema";
+import { asConnector, withOwnerDb } from "./db";
+import { ALICE_CUSTOMER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./tenants";
+
+/**
+ * The query check: does every business query filter by org_id itself?
+ *
+ * Row-level security hides a missing `WHERE org_id = $1`: the connector still
+ * sees only one company, so the data matrix stays green. This check takes the
+ * policies away. It runs each query twice with Bob's company as $1:
+ *
+ *   1. as stockroom_connector, under row-level security, with Bob's company set;
+ *   2. as neondb_owner, which BYPASSES row-level security, with no company set.
+ *
+ * A query that filters by org_id gives the same answer both ways. One that
+ * leans on row-level security sees every company's rows the second time, so
+ * its answer changes (more rows, bigger counts or sums) or shows Alice's
+ * marker rows. Every query the tools run lives in src/sales/, and a guard at
+ * the end keeps it that way, so this file can import and run them all.
+ */
+
+const run = Math.random().toString(36).slice(2, 10);
+const aliceOrg = `org_qc_alice_${run}`;
+const bobOrg = `org_qc_bob_${run}`;
+
+beforeAll(async () => {
+  await plantCompanies(aliceOrg, bobOrg);
+});
+
+/**
+ * Runs `query` both ways for Bob and returns both answers. Both transactions
+ * roll back, so createOrder leaves nothing behind.
+ */
+async function bothWays<T>(query: (db: Db, orgId: string) => Promise<T>) {
+  const underRls = await asConnector(bobOrg, (db) => query(db, bobOrg));
+  const bypassing = await withOwnerDb(async (db) => {
+    await db.query("BEGIN");
+    try {
+      return await query(db, bobOrg);
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+  return { underRls, bypassing };
+}
+
+/**
+ * The check itself: the same answer without row-level security, and nothing of
+ * Alice's. `echoesInput` is for a call given one of Alice's names, whose answer
+ * quotes it back ("no customer X was found"), so only the comparison applies.
+ */
+async function expectFiltersByOrg<T>(
+  label: string,
+  query: (db: Db, orgId: string) => Promise<T>,
+  echoesInput = false,
+) {
+  const { underRls, bypassing } = await bothWays(query);
+  if (!echoesInput) {
+    expect(showsAlice(JSON.stringify(bypassing)), `${label} shows Alice's rows without row-level security`).toBe(false);
+  }
+  expect(bypassing, `${label} answers differently without row-level security`).toEqual(underRls);
+}
+
+describe("the query check itself", () => {
+  it("really bypasses row-level security as the owner", async () => {
+    // Without this, every check below could pass for the wrong reason.
+    const companies = await withOwnerDb(async (db) =>
+      (await db.query<{ n: number }>(`SELECT count(DISTINCT org_id)::int AS n FROM public.orders`)).rows[0]!.n,
+    );
+    expect(companies).toBeGreaterThan(2);
+  });
+});
+
+describe("every business query filters by org_id itself", () => {
+  it.each(QUESTION_NAMES)("answer_business_question: %s, both designs", async (name) => {
+    await expectFiltersByOrg(`${name} (normalized)`, (db, org) => runQuestion(db, name, "normalized", org, null, 25));
+    await expectFiltersByOrg(`${name} (normalized, 2025)`, (db, org) => runQuestion(db, name, "normalized", org, 2025, 25));
+    if (QUESTIONS[name].flat) {
+      await expectFiltersByOrg(`${name} (flat)`, (db, org) => runQuestion(db, name, "flat", org, null, 60));
+    }
+  });
+
+  const none: OrderFilters = { from: null, to: null, customer: null, product: null };
+  it.each([
+    ["no filters", none],
+    ["a date range", { ...none, from: "2025-06-01", to: "2025-06-30" }],
+    ["a customer", { ...none, customer: "traders" }],
+    ["a product", { ...none, product: "drill" }],
+    ["Alice's customer", { ...none, customer: ALICE_CUSTOMER }],
+    ["Alice's product", { ...none, product: ALICE_PRODUCT }],
+  ] as const)("list_orders: %s, and the next page", async (_label, filters) => {
+    await expectFiltersByOrg("list_orders", async (db, org) => {
+      const first = await listOrders(db, org, filters, 20, null);
+      const cursor = first.nextCursor ? decodeCursor(first.nextCursor) : null;
+      const second = cursor ? await listOrders(db, org, filters, 20, cursor) : null;
+      return { first, second };
+    });
+  });
+
+  it.each(SUMMARY_GROUPS)("get_sales_summary: by %s", async (group) => {
+    await expectFiltersByOrg(`summary by ${group}`, (db, org) => salesSummary(db, org, group, null, null, 25));
+    await expectFiltersByOrg(`summary by ${group}, June`, (db, org) => salesSummary(db, org, group, "2025-06-01", "2025-06-30", 25));
+  });
+
+  it("compare_designs: the spreadsheet count and the anomalies", async () => {
+    await expectFiltersByOrg("flatRowCount", flatRowCount);
+    await expectFiltersByOrg("findAnomalies", findAnomalies);
+  });
+
+  it("describe_schema: the tables and their row counts", async () => {
+    await expectFiltersByOrg("describeTables", describeTables);
+  });
+
+  it("create_order: the lookups and the next order number", async () => {
+    const items = [{ product: "Cordless Drill 18V", quantity: 1 }];
+    // Bob's own order: the same number both ways, or the numbering read another company's orders.
+    await expectFiltersByOrg("createOrder", (db, org) =>
+      createOrder(db, org, { customer: "accounts@alnoortraders.example", items, orderDate: "2025-12-31" }),
+    );
+    // Alice's names: "not found" both ways, or a lookup crossed companies.
+    await expectFiltersByOrg("createOrder (Alice's customer)", (db, org) =>
+      createOrder(db, org, { customer: ALICE_CUSTOMER, items, orderDate: "2025-12-31" }),
+      true,
+    );
+    await expectFiltersByOrg(
+      "createOrder (Alice's product)",
+      (db, org) =>
+        createOrder(db, org, {
+          customer: "accounts@alnoortraders.example",
+          items: [{ product: ALICE_PRODUCT.toLowerCase(), quantity: 1 }],
+          orderDate: "2025-12-31",
+        }),
+      true,
+    );
+  });
+});
+
+describe("every query is where this check can run it", () => {
+  // Read as text at build time. If a tool ran SQL of its own, this file
+  // couldn't import and run it, so tools may only call src/sales/ functions.
+  const tools = import.meta.glob("../src/tools/*.ts", { query: "?raw", import: "default", eager: true }) as Record<
+    string,
+    string
+  >;
+  // list_company_members reads Better Auth's member table in D1, not Neon:
+  // auth data, outside row-level security, filtered by the token's company.
+  // isolation.test.ts covers it.
+  const neonTools = Object.entries(tools).filter(([file]) => !file.endsWith("/list-company-members.ts"));
+
+  it("found the tool files", () => {
+    expect(neonTools.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it.each(neonTools)("%s runs no SQL of its own", (_file, source) => {
+    expect(source).not.toMatch(/\.query\s*[<(]/);
+    expect(source).not.toMatch(/\b(SELECT|INSERT|UPDATE|DELETE)\b[\s\S]{0,200}\bFROM\b|\bINSERT\s+INTO\b/);
+  });
+});
