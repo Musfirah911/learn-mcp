@@ -28,7 +28,7 @@ beforeAll(async () => {
 describe("the tool list", () => {
   type ListedTool = { name: string; inputSchema: { properties?: Record<string, unknown> }; annotations?: { readOnlyHint?: boolean } };
 
-  it("offers the three sales tools as read-only, with no input that could carry SQL or a company", async () => {
+  it("offers the five sales tools as read-only, with no input that could carry SQL or a company", async () => {
     const { result } = await rpcReply<{ tools: ListedTool[] }>("tools/list", {}, undefined, user.accessToken);
     const tools = new Map(result?.tools.map((t) => [t.name, t]));
 
@@ -36,6 +36,8 @@ describe("the tool list", () => {
       describe_schema: [],
       answer_business_question: ["limit", "question", "year"],
       compare_designs: ["question", "year"],
+      list_orders: ["cursor", "customer", "from", "limit", "product", "to"],
+      get_sales_summary: ["from", "group_by", "limit", "to"],
     };
     for (const [name, inputs] of Object.entries(expectedInputs)) {
       const tool = tools.get(name);

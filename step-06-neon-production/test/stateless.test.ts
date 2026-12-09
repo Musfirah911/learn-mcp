@@ -19,13 +19,15 @@ type ListedTool = {
 // What hosts read before any call: the annotations drive their permission
 // prompts, so a wrong hint is a safety bug, not a cosmetic one.
 describe("tool list", () => {
-  it("lists the admin tool and the three sales tools, each with a title, output schema and read-only hints", async () => {
+  it("lists the admin tool and the five sales tools, each with a title, output schema and read-only hints", async () => {
     const { tools } = await rpc<{ tools: ListedTool[] }>("tools/list", {});
     expect(tools.map((t) => t.name)).toEqual([
       "list_company_members",
       "describe_schema",
       "answer_business_question",
       "compare_designs",
+      "list_orders",
+      "get_sales_summary",
     ]);
 
     for (const tool of tools) {

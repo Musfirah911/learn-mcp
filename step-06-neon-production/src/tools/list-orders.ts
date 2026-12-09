@@ -1,0 +1,124 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { forTenant } from "../db/client";
+import { decodeCursor, listOrders } from "../sales/orders";
+import { toolError, withStorage } from "./errors";
+import { fromSchema, periodText, toSchema } from "./sales-inputs";
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 50;
+
+// Filters are plain values; there is no company field (the company is the
+// one in the verified token) and nothing that could carry SQL.
+const inputSchema = z.object({
+  from: fromSchema,
+  to: toSchema,
+  customer: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Only orders from customers whose name or email contains this text (case doesn't matter), such as \"al-noor\"."),
+  product: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Only orders that include a product whose name contains this text, such as \"drill\". Order totals still cover the whole order."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_LIMIT)
+    .optional()
+    .describe(`How many orders per page. Default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT}.`),
+  cursor: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("To get the next page, the nextCursor from the previous call, with the same filters. Leave it out for the first page."),
+});
+
+const outputSchema = z.object({
+  orders: z
+    .array(
+      z.object({
+        order_no: z.string().describe("The order number people quote, such as SO-2025-0042."),
+        order_date: z.string().describe("YYYY-MM-DD."),
+        customer: z.string(),
+        lines: z.number().int().describe("How many products are on the order."),
+        total: z.number().describe("The whole order's value in US dollars."),
+      }),
+    )
+    .describe("This page of orders, newest first."),
+  nextCursor: z.string().nullable().describe("Pass as cursor to get the next page; null when this is the last page."),
+  matching: z
+    .object({
+      orders: z.number().int(),
+      revenue: z.number(),
+    })
+    .describe("How many orders match the filters across all pages, and their total value in US dollars."),
+});
+
+export function registerListOrders(server: McpServer, env: Env): void {
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "Lists the user's company's individual orders, newest first, one page at a time, with each order's number, date, customer, " +
+        "number of lines and total. Filter by a date range, part of a customer's name or email, or part of a product name. " +
+        "Every reply also gives how many orders match in all and their total value, so don't page through everything just to count. " +
+        "If nextCursor is not null, call again with it (and the same filters) for the next page; only do that if the user wants more. " +
+        "For totals by month, product or customer use get_sales_summary; for rankings and other fixed questions use answer_business_question.",
+      inputSchema,
+      outputSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ from, to, customer, product, limit, cursor }, ctx) => {
+      if (from && to && from > to) {
+        return toolError(`The date range is backwards: from ${from} is after to ${to}. Swap them and try again.`);
+      }
+      const after = cursor === undefined ? null : decodeCursor(cursor);
+      if (cursor !== undefined && after === null) {
+        return toolError("That cursor isn't valid. Call list_orders again without a cursor to start from the first page.");
+      }
+
+      const filters = { from: from ?? null, to: to ?? null, customer: customer ?? null, product: product ?? null };
+      const pageSize = limit ?? DEFAULT_LIMIT;
+
+      return withStorage("list_orders", "Try again in a moment.", async () => {
+        const page = await forTenant(env, ctx, (db, { orgId }) => listOrders(db, orgId, filters, pageSize, after));
+
+        const described = [
+          periodText(filters.from, filters.to),
+          ...(customer ? [`customer contains "${customer}"`] : []),
+          ...(product ? [`product contains "${product}"`] : []),
+        ].join(", ");
+        const heading = `Orders, ${described}: ${page.matching.orders} match, worth ${page.matching.revenue.toFixed(2)} USD in all.`;
+
+        const text =
+          page.orders.length === 0
+            ? `${heading} ${cursor ? "No more orders on this page." : "Try a wider date range or fewer filters."}`
+            : [
+                heading,
+                ...page.orders.map((o) => `- ${o.order_no}, ${o.order_date}, ${o.customer}, ${o.lines} lines, ${o.total.toFixed(2)} USD`),
+                page.nextCursor ? `More orders: call again with cursor "${page.nextCursor}".` : "That is the last page.",
+              ].join("\n");
+
+        return {
+          content: [{ type: "text" as const, text }],
+          structuredContent: page,
+        };
+      });
+    },
+  );
+}

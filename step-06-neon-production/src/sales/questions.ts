@@ -69,14 +69,15 @@ const IN_YEAR = (column: string) =>
 
 // The joins most questions share. Every join matches org_id as well as the id:
 // the keys include the company, so a join can never cross companies.
-const LINES = `
+// Exported for the list and summary queries in orders.ts.
+export const LINES = `
   FROM public.order_items i
   JOIN public.orders     o  ON o.org_id = i.org_id  AND o.order_id = i.order_id
   JOIN public.products   p  ON p.org_id = i.org_id  AND p.product_id = i.product_id
   JOIN public.categories c  ON c.org_id = p.org_id  AND c.category_id = p.category_id
   JOIN public.customers  cu ON cu.org_id = o.org_id AND cu.customer_id = o.customer_id`;
 
-const REVENUE = `round(sum(i.quantity * i.unit_price), 2)::float8`;
+export const REVENUE = `round(sum(i.quantity * i.unit_price), 2)::float8`;
 
 export const QUESTIONS: Record<QuestionName, Question> = {
   monthly_revenue: {
