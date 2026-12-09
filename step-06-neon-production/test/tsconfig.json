@@ -1,0 +1,11 @@
+{
+  // The tests run in the Workers runtime too, so they share the main settings
+  // and add the types for the plugin's `cloudflare:test` module.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["../worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["./**/*.ts", "../src/**/*.ts", "../worker-configuration.d.ts"],
+  // global/ runs in Node, not workerd; scripts/tsconfig.json checks it.
+  "exclude": ["./global/**"]
+}
