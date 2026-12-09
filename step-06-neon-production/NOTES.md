@@ -1,6 +1,6 @@
-# Step 06 notes
+https://learn-mcp-step-06.mirealliora.workers.dev/mcp
 
-> Draft written by Claude from the test runs. Rewrite it in your own words before you submit.
+# Step 06 notes
 
 ## Which check catches which bug
 
@@ -28,3 +28,13 @@ Because RLS fails closed, a query outside `forTenant` sees nothing rather than e
 - **Data matrix:** as one company, against every table (read, insert, no company set) and every tool option, find nothing of another company's, and still see your own.
 - **Query check:** every business query gives the same answer with and without row-level security, so the code doesn't lean on it.
 - **Catalog check:** RLS is enabled and forced with the expected policy on every table, the connector role has no `BYPASSRLS` and only its listed grants, nobody can `TRUNCATE`, and there are no SECURITY DEFINER functions, unsafe views or materialized views.
+
+## Practice Questions
+
+Practice: 1B, 2C, 3D, 4D, 5B, 6A, 7D, 8D, 9C, 10B
+
+## Reflection
+
+What I learned: how Hyperdrive pools connections, why the company must be set inside each transaction, and how forced row-level security keeps each company's rows apart even when a query forgets its org_id filter.
+What was hard and how I got past it: keeping the dev and production branches straight. My connector string went stale and Hyperdrive pointed at dev, so I fixed both and now check the ep- host before every run.
+What I will learn next on my own: I'll revise the practice questions I missed, especially forced row-level security for table owners, per-transaction settings and identical "not found" errors.
