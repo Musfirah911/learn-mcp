@@ -7,9 +7,12 @@ import { type OrderFilters, decodeCursor, listOrders } from "../src/sales/orders
 import { SUMMARY_GROUPS, salesSummary } from "../src/sales/orders";
 import { QUESTIONS, QUESTION_NAMES, runQuestion } from "../src/sales/questions";
 import { describeTables } from "../src/sales/schema";
+import { nearestPassages, nearestProducts, replacePolicyDocument } from "../src/search/queries";
+import { testEmbed } from "../src/search/test-embedder";
+import { TEST_MODEL, toVectorLiteral } from "../src/search/vectors";
 import { readSettings, updateSettings } from "../src/sales/settings";
 import { asConnector, withOwnerDb } from "./db";
-import { ALICE_CUSTOMER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./tenants";
+import { ALICE_CUSTOMER, ALICE_MARKER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./tenants";
 
 /**
  * The query check: does every business query filter by org_id itself?
@@ -24,7 +27,7 @@ import { ALICE_CUSTOMER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./ten
  * A query that filters by org_id gives the same answer both ways. One that
  * leans on row-level security sees every company's rows the second time, so
  * its answer changes (more rows, bigger counts or sums) or shows Alice's
- * marker rows. Every query the tools run lives in src/sales/, and a guard at
+ * marker rows. Every query the tools run lives in src/sales/ or src/search/queries.ts, and a guard at
  * the end keeps it that way, so this file can import and run them all.
  */
 
@@ -32,8 +35,31 @@ const run = Math.random().toString(36).slice(2, 10);
 const aliceOrg = `org_qc_alice_${run}`;
 const bobOrg = `org_qc_bob_${run}`;
 
+const RULE = "Sales staff may give a discount of up to 10% without asking";
+const DESCRIPTION = "A sturdy gadget that seals pipe joints against leaks";
+
 beforeAll(async () => {
   await plantCompanies(aliceOrg, bobOrg);
+  // One policy document and one product description each, with Alice's marked.
+  // Planted as the owner with the company set, as db/seed.ts writes.
+  await withOwnerDb(async (db) => {
+    for (const [org, mark] of [[aliceOrg, `${ALICE_MARKER} `], [bobOrg, ""]] as const) {
+      await db.query("BEGIN");
+      await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [org]);
+      await db.query(`INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, 'discounts', 'Discounts')`, [org]);
+      await db.query(
+        `INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding, embedding_model)
+         VALUES ($1, 'discounts', 3, $2, $3::vector, $4)`,
+        [org, mark + RULE, toVectorLiteral(testEmbed(mark + RULE)), TEST_MODEL],
+      );
+      await db.query(
+        `UPDATE public.products SET description = $2, description_embedding = $3::vector, description_embedding_model = $4
+         WHERE org_id = $1 AND product_id = (SELECT min(product_id) FROM public.products WHERE org_id = $1)`,
+        [org, mark + DESCRIPTION, toVectorLiteral(testEmbed(mark + DESCRIPTION)), TEST_MODEL],
+      );
+      await db.query("COMMIT");
+    }
+  });
 });
 
 /**
@@ -162,6 +188,40 @@ describe("every business query filters by org_id itself", () => {
         }),
       true,
     );
+  });
+});
+
+describe("the search queries filter by org_id themselves", () => {
+  const question = testEmbed(RULE);
+
+  it("nearestPassages and nearestProducts", async () => {
+    await expectFiltersByOrg("nearestPassages", (db, org) => nearestPassages(db, org, question, TEST_MODEL, 10));
+    await expectFiltersByOrg("nearestProducts", (db, org) => nearestProducts(db, org, testEmbed(DESCRIPTION), TEST_MODEL, 10));
+    // Both must find Bob's own row, or the comparison above proves nothing.
+    expect(await asConnector(bobOrg, (db) => nearestPassages(db, bobOrg, question, TEST_MODEL, 10))).toHaveLength(1);
+    expect(await asConnector(bobOrg, (db) => nearestProducts(db, bobOrg, testEmbed(DESCRIPTION), TEST_MODEL, 10))).toHaveLength(1);
+  });
+
+  it("replacePolicyDocument changes only Bob's document", async () => {
+    const passages = [{ line: 3, content: "New rule", vector: testEmbed("New rule") }];
+    // Same count of replaced passages both ways: a missing filter would also delete Alice's.
+    await expectFiltersByOrg("replacePolicyDocument", (db, org) =>
+      replacePolicyDocument(db, org, "discounts", "Discounts", passages, TEST_MODEL),
+    );
+    await withOwnerDb(async (db) => {
+      await db.query("BEGIN");
+      try {
+        await replacePolicyDocument(db, bobOrg, "discounts", "Discounts", passages, TEST_MODEL);
+        const { rows } = await db.query<{ org_id: string; content: string }>(
+          `SELECT org_id, content FROM public.policy_passages WHERE org_id = ANY($1) ORDER BY org_id`,
+          [[aliceOrg, bobOrg]],
+        );
+        expect(rows.find((r) => r.org_id === aliceOrg)?.content).toContain(ALICE_MARKER);
+        expect(rows.find((r) => r.org_id === bobOrg)?.content).toBe("New rule");
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
   });
 });
 

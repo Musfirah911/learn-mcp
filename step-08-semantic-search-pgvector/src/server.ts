@@ -11,6 +11,7 @@ import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerFindProducts } from "./tools/find-products";
 import { registerListOrders } from "./tools/list-orders";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
@@ -57,6 +58,7 @@ export function createServer(): McpServer {
   // Search by meaning over the company's own policies and product descriptions.
   registerSearchSalesPolicy(server, env);
   registerFindProducts(server, env);
+  registerAddPolicyDocument(server, env);
 
   return server;
 }

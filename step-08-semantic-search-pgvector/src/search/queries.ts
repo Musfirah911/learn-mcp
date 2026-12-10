@@ -44,3 +44,30 @@ export async function nearestProducts(db: Db, orgId: string, vector: number[], m
   // numeric columns arrive as strings from node-postgres.
   return rows.map((r) => ({ ...r, price: Number(r.price) }));
 }
+
+/**
+ * Replaces one policy document for the company: deletes the old version (its
+ * passages go with it, ON DELETE CASCADE) and inserts the new one. Call it
+ * inside one forTenant transaction so a failure leaves the old version intact.
+ * Returns how many passages the document had before.
+ */
+export async function replacePolicyDocument(
+  db: Db,
+  orgId: string,
+  documentId: string,
+  title: string,
+  passages: { line: number; content: string; vector: number[] }[],
+  model: string,
+): Promise<number> {
+  const old = await db.query(`DELETE FROM public.policy_passages WHERE org_id = $1 AND document_id = $2`, [orgId, documentId]);
+  await db.query(`DELETE FROM public.policy_documents WHERE org_id = $1 AND document_id = $2`, [orgId, documentId]);
+  await db.query(`INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, $2, $3)`, [orgId, documentId, title]);
+  for (const p of passages) {
+    await db.query(
+      `INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding, embedding_model)
+       VALUES ($1, $2, $3, $4, $5::vector, $6)`,
+      [orgId, documentId, p.line, p.content, toVectorLiteral(p.vector), model],
+    );
+  }
+  return old.rowCount ?? 0;
+}
