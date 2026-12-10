@@ -43,7 +43,7 @@ type Copy = { table: SeedTable; source: string; columns: string };
 const NORMALIZED_COPIES: Copy[] = [
   { table: "customers", source: "public.customers", columns: "customer_id, name, email, city" },
   { table: "categories", source: "public.categories", columns: "category_id, name" },
-  { table: "products", source: "public.products", columns: "product_id, category_id, name, list_price" },
+  { table: "products", source: "public.products", columns: "product_id, category_id, name, list_price, description" },
   { table: "orders", source: "public.orders", columns: "order_id, order_no, customer_id, order_date" },
   { table: "order_items", source: "public.order_items", columns: "order_id, product_id, quantity, unit_price" },
 ];
