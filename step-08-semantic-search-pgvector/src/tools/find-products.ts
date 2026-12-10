@@ -3,7 +3,7 @@ import * as z from "zod";
 import { forTenant } from "../db/client";
 import { embed } from "../search/embed";
 import { nearestProducts } from "../search/queries";
-import { thresholdFor } from "../search/thresholds";
+import { productThresholdFor } from "../search/thresholds";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 
@@ -56,7 +56,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
         return toolError("The request couldn't be turned into a search just now. Try again in a moment.");
       }
       const vector = embedded.vectors[0]!;
-      const threshold = thresholdFor(embedded.model);
+      const threshold = productThresholdFor(embedded.model);
 
       return withStorage("find_products", "Try again in a moment.", async () => {
         const nearest = await forTenant(env, tenant, (db) => nearestProducts(db, tenant.orgId, vector, embedded.model, limit ?? 5));
