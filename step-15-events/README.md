@@ -117,7 +117,7 @@ Add list_recent_events as the fallback, and tests that one company never receive
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** An `order.created` event carries the full customer record, with phone, address and payment notes. What should it carry instead? *Choose one.*
 
@@ -189,10 +189,45 @@ Add list_recent_events as the fallback, and tests that one company never receive
 - **C.** Because webhooks are deprecated in the 2026-07-28 spec, and Events replaces them
 - **D.** Because change alerts are a real client need, and a fallback works today
 
+**11.** Where should the server store each user's event subscriptions? *Choose one.*
+
+- **A.** In that user's Durable Object, named with the tenant helper from the verified company and user IDs
+- **B.** In the Worker's memory, as a map from each user ID to their subscriptions that the publisher reads
+- **C.** In Workers KV under each event type, so every copy of the Worker can read the subscriber list quickly
+- **D.** Only in the client, which filters the events it receives and ignores the types it didn't ask for
+
+**12.** A user is removed from company A but still has a subscription to `order.created`. What should happen at delivery time? *Choose one.*
+
+- **A.** Deliver it, as the subscription was valid when the user created it and nothing has changed in it
+- **B.** Before delivering, check the subscriber is still a member; if not, drop the subscription
+- **C.** Deliver it without the order's details, so the removed user only learns that a new order exists
+- **D.** Leave it until the user unsubscribes, as the subscription belongs to them
+
+**13.** The draft-order widget should refresh when a related import finishes. How should the event help? *Choose one.*
+
+- **A.** The event carries the type with the IDs, and the widget or model then calls a tool for fresh data
+- **B.** The event carries the whole updated draft and import report, so nothing else has to be fetched
+- **C.** The widget connects straight to Neon and polls for changes, so events aren't needed for this
+- **D.** The event tells the model to run again every tool it called earlier in the conversation, in order
+
+**14.** The server delivers events to a client's webhook URL. How can the client tell a delivery really came from the server? *Choose one.*
+
+- **A.** The client checks the delivery's source IP against the list of Cloudflare's published IP ranges
+- **B.** The server puts the user's access token in each delivery, and the client checks that the token is valid
+- **C.** The server signs each delivery with a secret shared at subscription, and the client checks it
+- **D.** The client accepts every delivery but replies only to events whose company ID it recognises
+
+**15.** A teammate in the same company calls `tasks/cancel` with the ID of another member's running task. What should the server check? *Choose one.*
+
+- **A.** Before the insert, so that subscribers hear about the new order as soon as the tool is called
+- **B.** Inside the transaction, before the commit, delivering it straight to every subscriber of the type
+- **C.** From the client, which tells the server when it sees the new order appear in the tool's result
+- **D.** After the transaction commits, by queueing the event, so it never announces an order that was rolled back
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. B.** Event payloads are small and carry IDs, not full records or personal data. (A) still ships the personal data, only to fewer people, (C) is too thin to be useful, since a client can't even tell which order changed, and (D) still leaks personal data. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
 
@@ -213,6 +248,16 @@ Add list_recent_events as the fallback, and tests that one company never receive
 **9. B.** Test the server's side directly, and the fallback that clients use today. (A) tests a mock rather than real delivery, (C) is a manual check that can't run again in CI, and (D) is a one-off check that relies on an outside site and skips the fallback. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
 
 **10. D.** The need is real, and a plain-tool fallback works today. (A) predicts a change nobody has promised, (B) invents a listing rule, and (C) is false. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [20.1 What is an MCP extension?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-an-mcp-extension-is/)
+
+**11. A.** Subscriptions change and must be read consistently, which is what each user's Durable Object gives. (B) is lost when the copy goes away, (C) can be stale for up to a minute after a change, and (D) sends every event to every client, including other companies' events. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
+
+**12. B.** Delivering an event is an action for a user, so their right to it is checked at that moment. (A) leaks data to someone who has left, (C) still tells a former member about the company's business, and (D) leaves the decision to the person who should no longer have it. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
+
+**13. A.** Events say what changed, small and safe; tools return the current data, with the usual checks. (B) makes events large and exposes data outside the tools' checks, (C) puts database access in a page, and (D) wastes calls and context. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [20.1 What is an MCP extension?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-an-mcp-extension-is/)
+
+**14. C.** A signature proves who sent the delivery and that it wasn't changed in transit. (A) proves only that some Worker sent it, which anyone can deploy, (B) hands a user's token to another system, and (D) trusts the content of a message it can't verify. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [17.8 How do you put a connector online safely?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/securing-a-remote-server/)
+
+**15. D.** Events must match what is really in the database, and a queue keeps slow subscribers out of the tool call. (A) announces orders that might fail, (B) can announce a rollback and makes the transaction wait on subscribers, and (C) makes the server depend on a client to report its own writes. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.6 How do you change tables that are in use?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/changing-the-tables-safely/)
 
 </details>
 

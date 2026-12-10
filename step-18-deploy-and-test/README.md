@@ -120,7 +120,7 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A team deploys straight to production from a laptop with `wrangler deploy`. A broken release reaches every client. Which pipeline change prevents this? *Choose one.*
 
@@ -192,10 +192,45 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 - **C.** In a wiki page the team links from `CLAUDE.md`, edited by whoever releases
 - **D.** In a hook that prints the checklist whenever a session in this repository starts
 
+**11.** Staging and production share one KV namespace and one Neon branch. A staging test overwrote production settings. What should change? *Choose one.*
+
+- **A.** Wrangler environments, each with its own bindings and secrets, pointing at its own Neon branch
+- **B.** Prefix every staging key with `staging:`, so both environments can keep sharing the same namespace
+- **C.** Run the staging tests only at night, when production has few users and little of its data changes
+- **D.** Deploy staging to a second Cloudflare account, and copy production's resource IDs into it
+
+**12.** A team wants a new version to reach 10 percent of requests first, then everyone if it behaves. What does Cloudflare offer? *Choose one.*
+
+- **A.** Deploy to a second Worker with a different name and ask 10 percent of users to switch connectors
+- **B.** Upload the new version, deploy it gradually beside the old one, then raise it or roll back
+- **C.** Deploy to everyone and turn on the new code for 10 percent of users with a flag in Workers KV
+- **D.** Deploy at night, when about 10 percent of users are active, and check the logs in the morning
+
+**13.** What should the manual cross-client test plan record for each release? *Choose one.*
+
+- **A.** A single run in Claude, as the other clients use the same model and will choose the same tools
+- **B.** Only the prompts that failed in the last release, so that the plan stays short and quick to run
+- **C.** A note that the automated eval passed, as it already runs the prompts against the server
+- **D.** The same prompts in claude.ai, Claude Desktop and ChatGPT, with the tool, the widget and screenshots
+
+**14.** Right after a production deploy, what quick check shows the server really works? *Choose one.*
+
+- **A.** Opening the Worker's URL in a browser and checking that the page doesn't return a 500 error
+- **B.** A smoke test on production's `/mcp`: list tools, then make one read call as a test user
+- **C.** Checking that `wrangler deploy` printed a success message and a new version ID at the end
+- **D.** Waiting for a user to report a problem, as real use is the best test of production
+
+**15.** A release needs a new `customer_email` column. The team deploys the code first, and it fails until the migration runs. What order is safer? *Choose one.*
+
+- **A.** Deploy the code and the migration at the same moment, so neither runs for long without the other
+- **B.** Deploy the code first, but catch the database error in each tool until the column exists
+- **C.** Stop the Worker, run the migration, then deploy the code and start the Worker up again afterwards
+- **D.** Run a backward-compatible migration first, deploy the code, then remove old parts later
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. C.** CI gates each deploy on the checks and goes through staging. (A) and (B) don't stop a bad release, and (D) depends on someone remembering. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
 
@@ -216,6 +251,16 @@ Create a release checklist covering versioning, changelog, gradual rollout, roll
 **9. D.** Use a key with the least scope, kept as a CI secret and rotated. (A) still uses a personal admin key, (B) shares an admin key and keeps it outside CI, and (C) can't reach CI, since the file is never committed, and leaves the key on laptops. *Domain 7, Security and Safety (7.3 API Key and Credential Handling). Read:* [17.8 How do you put a connector online safely?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/securing-a-remote-server/)
 
 **10. A.** A project skill travels with the repo and changes through review. (B) drifts between laptops, (C) changes without review and sits outside the repo, and (D) shows the list at every session start instead of when a release is under way. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.5 What a plugin bundles](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/what-a-plugin-bundles/)
+
+**11. A.** Each environment needs its own resources, so a mistake in one can't reach the other. (B) relies on every line of code getting the prefix right, (C) lowers the odds without removing the risk, and (D) copies production's IDs, so staging still writes to production. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [Field guide F6, Deploying to Cloudflare Workers](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f6-deploying-to-cloudflare-workers)
+
+**12. B.** Versions and gradual deployments split traffic between two versions, so a bad release reaches few users. (A) makes users do the rollout, (C) ships the new code to everyone and relies on a flag, and (D) isn't a percentage rollout at all. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [15.9 After the merge](https://agentfactory.panaversity.org/building-ai-workers/code-review/after-the-merge/)
+
+**13. D.** Each client behaves differently, so the plan runs the same prompts in each and records what happened. (A) assumes clients behave the same, (B) misses new failures, and (C) skips what only a client shows. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [MCP Apps field guide F1, Testing a page](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/field-guide-mcp-apps/#f1-testing-a-page)
+
+**14. B.** A smoke test exercises the real path, sign-in and tools included, in seconds. (A) tests a page, not MCP, (C) proves the upload worked, not the server, and (D) lets users find the bugs. *Domain 4, Eval, Testing, and Debugging (4.2 Failure-Mode Diagnosis). Read:* [17.10 How do you see what a connector did?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/watching-a-connector/)
+
+**15. D.** Expand, then deploy, then contract keeps every running version working with the schema. (A) can't be done at the same moment across a database and the Workers, (B) hides errors instead of avoiding them, and (C) takes the service down. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [19.6 How do you change tables that are in use?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/changing-the-tables-safely/)
 
 </details>
 

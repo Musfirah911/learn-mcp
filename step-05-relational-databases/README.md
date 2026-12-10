@@ -141,7 +141,7 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A spreadsheet of orders has one row per order line, with the customer's name, city and phone repeated on every line. When a customer moves, half of their rows still show the old city. Which design change removes this problem? *Choose one.*
 
@@ -213,10 +213,45 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 - **C.** Read the SQL, and check its result against a total worked out another way on a small sample
 - **D.** Add a Vitest snapshot test that records the query's current output as expected
 
+**11.** A product can belong to many categories, and each category holds many products. How should the tables represent this? *Choose one.*
+
+- **A.** A `category_ids` text column on `products` holding a comma-separated list of category IDs
+- **B.** A `category_id` column on `products`, with one extra copy of the product row for each category
+- **C.** A `product_ids` array column on `categories`, updated whenever a product is added to a category
+- **D.** A junction table `product_categories` keyed by `(product_id, category_id)`, both of them foreign keys
+
+**12.** A `customers` table has a `phones` column holding values like "0300-1234567, 0321-7654321". Which normal form does this break, and what is the fix? *Choose one.*
+
+- **A.** Third normal form: move the column to a new table keyed by the customer's city
+- **B.** None: a comma-separated list is fine, as the tools can split the text when they read it
+- **C.** First normal form: put the numbers in a `customer_phones` table, one row per number
+- **D.** Second normal form: add `phone2` and `phone3` columns so each cell holds one number
+
+**13.** `order_items` stores only `product_id`, and each invoice reads the price from `products`. When the catalog price rises, last year's invoices change. What is the fix? *Choose one.*
+
+- **A.** Never change prices in `products`; insert a new product row with a new ID each time a price goes up
+- **B.** Store `unit_price` on each order line when the sale happens, as a copy kept on purpose
+- **C.** Recompute old invoices each night from a price-history table, so they show the price on the day of sale
+- **D.** Store each day's catalog prices in Workers KV, and have invoices read the value from the sale date
+
+**14.** The tools check with Zod that `quantity` is above zero, but an import script inserted an order line with a quantity of -3. What should the migration add? *Choose one.*
+
+- **A.** Nothing: add the same Zod check to the import script, because the tools are the only other way rows get in
+- **B.** A `CHECK (quantity > 0)` and `NOT NULL` in the schema, so the database refuses any bad row
+- **C.** A nightly job that finds lines with a bad quantity and deletes them before the morning's reports run
+- **D.** A rule in `ARCHITECTURE.md` saying every writer must validate quantities, checked during code review
+
+**15.** A developer deletes a customer, and their orders now point to a `customer_id` that no longer exists. Which change stops this while keeping the order history? *Choose one.*
+
+- **A.** A foreign key from `orders.customer_id` to `customers`, so the delete is refused while the customer still has orders
+- **B.** A check in the `delete_customer` tool that looks for orders first, with no constraint in the database
+- **C.** A foreign key with `ON DELETE CASCADE`, so deleting a customer also deletes all of their order history
+- **D.** A nightly job that finds orders pointing to missing customers and sets their `customer_id` to null
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. C.** Each fact belongs in the table it describes, stored once, so an update happens in one place. (A) and (B) keep the duplicates and try to patch them, and (D) makes the data harder to query without removing the copies. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [19.5 Where does each fact belong?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/third-normal-form-in-detail/)
 
@@ -237,6 +272,16 @@ Apply the migrations to a fresh Neon branch, set the secret, deploy, and give me
 **9. A.** A shaped, minimal result gives the model what it needs to explain the design. (B) is noisy internals rather than a design, (C) multiplies the tools and calls the model must manage and keeps the sample rows, and (D) shows the history of changes, which may not match the live schema and is long. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.2 How does the model pick the right tool?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/a-tool-is-its-description/)
 
 **10. C.** Read the SQL and verify the result independently on data you know. (A) swaps a check against data for a second opinion, (B) checks only that the numbers look plausible, not that they are right, and (D) records whatever the query returns now as the expected answer. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [19.3 How do you read SQL an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/reading-sql/)
+
+**11. D.** Many-to-many links get their own table, one row per pair, so the database can check both sides. (A) breaks first normal form and can't be checked with foreign keys, (B) copies every product fact once per category, so updates miss rows, and (C) keeps a list in a cell that no foreign key protects. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [19.2 What are tables, rows and keys?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/tables-rows-and-keys-from-zero/)
+
+**12. C.** 1NF means one value per cell and no repeating groups, so each number becomes its own row. (A) names the wrong rule and moves the data to a key that has nothing to do with phones, (B) pushes the problem into code, where searching and checking numbers gets hard, and (D) names the wrong rule, and numbered columns are the repeating group 1NF forbids. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [19.5 Where does each fact belong?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/third-normal-form-in-detail/)
+
+**13. B.** The price at the time of sale is its own fact about the sale, so the order line keeps it, a deliberate break from 3NF. (A) turns one product into many and breaks every link to it, (C) rebuilds a fact the order line should simply have kept, and (D) moves business records into a cache that can be stale. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [19.5 Where does each fact belong?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/third-normal-form-in-detail/)
+
+**14. B.** Constraints in the schema protect the data from every writer, including scripts written later. (A) patches one path and leaves the next new writer unprotected, (C) lets bad rows exist and deletes order data without asking, and (D) relies on people remembering a rule the database could enforce. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [Field guide F5, The SQL in detail](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/field-guide-business-data-and-retrieval/#f5-the-sql-in-detail)
+
+**15. A.** A foreign key makes the database keep the link valid, whatever code runs the delete. (B) guards only one path and can race with a new order, (C) keeps the links valid by destroying business records, and (D) repairs the damage after the fact and loses who the customer was. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [19.2 What are tables, rows and keys?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/tables-rows-and-keys-from-zero/)
 
 </details>
 

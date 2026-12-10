@@ -128,7 +128,7 @@ Deploy, then give me a sample CSV with a few deliberately bad rows and prompts t
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A queue consumer inserts imported rows into Neon. Some batches are delivered twice, and duplicate orders appear. What should the consumer do? *Choose one.*
 
@@ -200,10 +200,45 @@ Deploy, then give me a sample CSV with a few deliberately bad rows and prompts t
 - **C.** Run one import in staging and check that the user sees a success message at the end
 - **D.** Count the messages on the queue before and after one run, and check that they match
 
+**11.** One bad message in a batch of 100 makes the consumer throw, and the whole batch is retried, writing 99 good rows again. What should the consumer do? *Choose one.*
+
+- **A.** Raise the maximum number of retries, so the batch keeps trying until the bad message eventually succeeds
+- **B.** Acknowledge each message that succeeds, retrying only the failures, with idempotent writes
+- **C.** Set the batch size to 1 for every import, so a bad message can only ever affect itself
+- **D.** Catch the error and acknowledge the whole batch, so the queue moves on without retrying anything
+
+**12.** A consumer writes each row with its own database round trip and `max_batch_size` set to 1. A 20,000-row import takes far too long. What should change? *Choose one.*
+
+- **A.** Raise the batch size and write each batch in one transaction, with idempotent writes
+- **B.** Make one tool call per row from the model, so the import runs in parallel across many conversations
+- **C.** Create twenty queues and send each one a part of the file, so twenty consumers write rows at once
+- **D.** Move the consumer into a Durable Object, so each row's write is strongly consistent and faster
+
+**13.** A user started an import, then was removed from the company before the consumer ran. The message carries the tenant envelope. What should the consumer do? *Choose one.*
+
+- **A.** Write the rows, because the user had the right role when the import started and the message proves it
+- **B.** Check the user's current membership and role before writing, and if it's gone, stop and record why
+- **C.** Write the rows but mark them for review, so an admin can decide later whether to keep them
+- **D.** Skip any check, because queue messages come from the server itself and can be trusted as they are
+
+**14.** Some rows in an import fail validation. How should the user find out which ones, and why? *Choose one.*
+
+- **A.** Throw an error from the consumer, which the client then shows to the user as a message in the chat
+- **B.** Write the failed rows to the Worker's logs, where the user can search for them in the dashboard
+- **C.** Drop the bad rows silently, and report only how many rows were imported once the import finishes
+- **D.** Store each failed row's number with its reason on the import, returned by the import status tool
+
+**15.** Where does the queue consumer's code live in this bootcamp? *Choose one.*
+
+- **A.** In a separate Worker with its own copy of the database code, deployed and versioned apart from the server
+- **B.** In a scheduled job that runs once a minute and reads all of the new messages from the queue in one go
+- **C.** In a `queue()` handler in the same Worker that serves `/mcp`, bound as producer and consumer
+- **D.** In the tool handler, which sends the message and then waits for the consumer to finish before it returns
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. B.** Delivery is at least once, so every write must be idempotent. (A) loses work on a crash, (C) skips a retry of a failed message, and (D) shrinks how much repeats, but delivery is still at least once. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.6 How do you change tables that are in use?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/changing-the-tables-safely/)
 
@@ -224,6 +259,16 @@ Deploy, then give me a sample CSV with a few deliberately bad rows and prompts t
 **9. D.** Shared queue names let one deployment consume another's messages, which is why each step gets its own resources. (A), (B) and (C) are false. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
 **10. A.** Test the at-least-once case directly. (B) reads code without running it, (C) only tests the happy path, and (D) measures the queue, not the database. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [13.11 Tests first: the TDG loop](https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/tests-first/)
+
+**11. B.** Per-message acknowledgement keeps good work and retries only failures; idempotent writes make any retry safe. (A) retries a message that will never succeed and rewrites the good rows each time, (C) fixes it at a large cost in speed, and (D) silently drops the failed row. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [17.3 What should a tool say when it fails?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/errors-that-say-what-to-do-next/)
+
+**12. A.** Batching cuts round trips; the batch timeout stops a small import from waiting for a full batch. (B) spends the model's context on a background job, (C) multiplies resources instead of batching, and (D) adds a single point that every write must pass through. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
+
+**13. B.** Background work re-checks authority right before each consequential action, because rights can change after the request. (A) trusts a role captured hours ago, (C) still writes data for someone with no right to it, and (D) confuses where a message came from with whether the user may still act. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [18.12 What can still leak after the token is checked?](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/)
+
+**14. D.** The user can only fix what they can see, so failures are stored and reported through a tool the model can call. (A) mistakes the consumer for the chat; it runs later with no client to show anything to; (B) hides the answer in a place users can't reach; and (C) loses data without telling anyone. *Domain 8, Tools and MCP (8.1 Tool Design and Response Shaping). Read:* [17.3 What should a tool say when it fails?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/errors-that-say-what-to-do-next/)
+
+**15. C.** The queue is part of the MCP server: one Worker sends the messages and processes them. (A) duplicates code and config that must then stay in step, (B) replaces push delivery with polling, and (D) makes the tool wait for the background work, the thing the queue removes. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/)
 
 </details>
 

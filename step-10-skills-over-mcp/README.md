@@ -133,7 +133,7 @@ Deploy and give me prompts that should trigger each skill in each client, signed
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A server serves a shared `monthly-sales-review` skill and a `company-playbook` skill built from each company's settings. Company B's user sees company A's playbook in a skill list. What was most likely wrong? *Choose one.*
 
@@ -205,10 +205,45 @@ Deploy and give me prompts that should trigger each skill in each client, signed
 - **C.** Have the skill ask the model to add the totals twice and compare sums
 - **D.** Have the model list each total in a table first, then add them up row by row
 
+**11.** What does a skill that a server serves through the Skills over MCP extension consist of? *Choose one.*
+
+- **A.** One tool definition in JSON, with a longer description than usual that explains the full procedure
+- **B.** A prompt template with arguments, which the user picks from the client's slash menu to begin a task
+- **C.** A `SKILL.md` with a name, a description and instructions, plus optional files such as references
+- **D.** A React widget that walks the user through the procedure one screen at a time inside the chat
+
+**12.** The shared `monthly-sales-review` skill tells the model to call `get_sales_summary`, then `list_top_customers`. A later change renames the second tool. What would catch the break before release? *Choose one.*
+
+- **A.** A test that lists every tool a skill names and fails if the server no longer offers any one of them
+- **B.** A note in the skill's description asking the model to look for a similar tool when one is missing
+- **C.** Rewriting the skill so it names no tools, leaving the model to choose the tools on each run
+- **D.** Checking the skill by hand in Claude once a month, after the month's releases have gone out
+
+**13.** Why does a client ask the user to approve a skill from a server before loading it? *Choose one.*
+
+- **A.** Its instructions steer the model for the whole task, so the person decides whether to trust them
+- **B.** Skills cost money to load, so the client asks before it spends the user's credits on the skill's tokens
+- **C.** Skills always run code on the user's computer, so the client asks before anything is installed there
+- **D.** The approval checks the skill's digital signature, which proves the skill came from Anthropic
+
+**14.** Company A has its own discount rules. Where should they go? *Choose one.*
+
+- **A.** In the shared skill, with one section for each company, so the model reads the right section for each user
+- **B.** In the description of the `create_order` tool, so the model sees the rules every time it creates an order
+- **C.** In the repository's `CLAUDE.md`, so the model follows them whenever it works on the server's code
+- **D.** In company A's own skill, served only to its users, while the shared skill keeps the common steps
+
+**15.** A learner's Claude Code skill `deploy-step` runs `npm run deploy`. They want it to run only when they type `/deploy-step`, never because Claude decided to. What should they do? *Choose one.*
+
+- **A.** Write "only run this when the user asks" in the skill's description, so Claude knows when to use it
+- **B.** Give the skill a name that starts with an underscore, so Claude treats it as private to the user
+- **C.** Add a deny rule for the skill in the user's settings, so Claude can see it but can't start it
+- **D.** Set `disable-model-invocation: true` in the skill's frontmatter, so only a person can start it
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. B.** A list that depends on the caller must be cached privately, or a shared cache can serve one company's list to another. (A) and (D) invent causes, and (C) blames the client, when the server decides whether a caller-specific list may be shared. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.11 How does a skill travel with the connector?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/skills-that-travel-with-the-server/)
 
@@ -229,6 +264,16 @@ Deploy and give me prompts that should trigger each skill in each client, signed
 **9. C.** Cloud threads load `CLAUDE.md` and the skills under `.claude/`, but not `.claude/settings.json` permission rules, hooks or `.mcp.json`. (A) and (D) have the settings backwards, and (B) forgets the files that do load. Keep secrets out of the repo rather than relying on a deny rule there. *These app details were checked against Anthropic's docs in December 2026, and the app's names may change.* *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [12.6 Many sessions at once: a coordinator, threads and side chats](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/many-sessions/)
 
 **10. A.** Numbers that must be exact come from tested code, and the skill says when to run it. (B) and (D) give the model more room to reason but still leave the arithmetic to it, and (C) can repeat the same mistake and agree with itself. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [16.2 Choosing the right piece](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/choosing-the-right-piece/)
+
+**11. C.** A skill is instructions plus optional resources; the description is shown first, and the rest loads only when needed. (A) describes a tool, not a skill, (B) describes a prompt, the step 3 primitive skills have mostly replaced, and (D) describes an MCP App. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [16.1 From a prompt you repeat to a skill](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/from-a-prompt-to-a-skill/)
+
+**12. A.** Skills and tools are versioned together, so a check that ties them fails as soon as a rename breaks a skill. (B) hopes the model guesses right, (C) throws away the procedure the skill exists to give, and (D) finds the break after users have already met it. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [16.6 Shipping a version](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/shipping-a-version/)
+
+**13. A.** A server's skill is someone else's instructions entering the model's context, so the user gives consent. (B) names a cost, not the reason for approval; (C) overstates it; a skill is mainly instructions, and many run no code at all; and (D) invents a signature check; server skills come from that server, not Anthropic. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [20.12 Who approves a skill from a server?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/approving-a-skill-from-a-server/)
+
+**14. D.** Per-company skills keep each company's rules away from every other company. (A) shows every company's rules to everyone, (B) puts one company's rules in a tool every company shares, and (C) confuses the coding agent's rules with what the server serves to users. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [20.11 How does a skill travel with the connector?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/skills-that-travel-with-the-server/)
+
+**15. D.** Frontmatter controls who may start a skill; a sentence in the description is advice Claude may not follow. (A) is a request, not a setting, (B) invents a naming rule, and (C) would block the person as well, so they couldn't run it either. *Domain 3, Claude Code (3.2 Claude Code Customization and Extension). Read:* [16.4 Who starts a skill: you or the agent](https://agentfactory.panaversity.org/building-ai-workers/skills-and-plugins/commands-and-who-may-start-them/)
 
 </details>
 

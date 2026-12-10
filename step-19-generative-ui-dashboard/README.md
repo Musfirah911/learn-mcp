@@ -118,7 +118,7 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A manager asks "how did we do last quarter?". The server has a sales chart, a KPI card and an orders table. Which design lets the model build the right screen safely? *Choose one.*
 
@@ -190,10 +190,45 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 - **C.** Ask Claude to generate the widget, then attach the screenshot to review it after
 - **D.** Save it in the repo and mention its file name, without asking for a plan first
 
+**11.** Clerks enter orders hundreds of times a day, always with the same fields. Should this be a generative screen? *Choose one.*
+
+- **A.** Yes: the model should build the order form fresh each time, so it fits the clerk's request
+- **B.** Yes: generative UI is quicker for users than a fixed screen, as the model picks only the fields needed
+- **C.** No: a fixed screen suits a frequent, known task; generative UI suits managers' varied questions
+- **D.** No: order entry belongs outside the chat, and nothing about it should appear in a widget
+
+**12.** "How did we do last quarter?" should reliably produce the same kind of screen. How should the team connect this intent to the building blocks? *Choose one.*
+
+- **A.** Map the intent to a skill naming the tools to call with the widgets to use, tested in the eval
+- **B.** Add the phrase to every widget's description, so the model links it to all of them
+- **C.** Hard-code the question in the server, so that exact phrase returns a saved dashboard every time
+- **D.** Let the model decide each time, as generative UI means that no fixed mapping is needed at all
+
+**13.** The model composes a dashboard by sending a layout of widget types and their data. What should the server accept? *Choose one.*
+
+- **A.** Any layout the model sends, as the widgets all run in a sandbox and can't cause any harm there
+- **B.** Any widget type, as long as its name starts with `ui://`, which proves the server made it
+- **C.** Raw HTML from the model, so that it can add a widget the library doesn't have yet
+- **D.** Only approved widget types, checked against a Zod schema, with anything else falling back to text
+
+**14.** A margin column should be visible only to admins, but members see it in the dashboard. Where should the fix go? *Choose one.*
+
+- **A.** In the widget, which hides the margin column when the user's role is `member`
+- **B.** In the server's tool, which leaves margin out unless the caller's role allows it
+- **C.** In the skill, which tells the model not to show the margin column to users with the member role
+- **D.** In the widget's CSS, which makes the margin column invisible for everyone but admins
+
+**15.** A user changes a filter in the dashboard from March to April. When they then ask, "why did it drop?", the model answers about March. What should the widget do? *Choose one.*
+
+- **A.** Nothing: the model reads the screen after each change, so it already knows what the widget shows
+- **B.** Report the new filter to the host as model context, so the model's next answer uses it
+- **C.** Send a chat message in the user's name saying that the filter has changed from March to April
+- **D.** Refresh the whole conversation, so that the model starts again from scratch with the April data
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. C.** Composing from approved parts keeps the screen safe while following intent. (A) is open generation, (B) ignores intent, and (D) brings back navigation. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [20.10 Should the AI design the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/screens-the-ai-designs/)
 
@@ -214,6 +249,16 @@ Summarize where generative UI worked well and where a fixed UI would have been b
 **9. D.** The model sees the tool result and what the app explicitly shares, not the screen itself. (A) and (C) overstate it, and (B) understates it. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.8 What does the model know about the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-the-model-knows-about-the-screen/)
 
 **10. A.** Claude Code accepts images, and a plan checks its reading before code is written. (B) adds a step and may not be reachable, (C) shows the design only after the code is written, and (D) gives the image but skips the plan that catches a misreading. *Domain 3, Claude Code (3.1 Claude Code Operation). Read:* [12.3 Permissions, and plan before you act](https://agentfactory.panaversity.org/building-ai-workers/agentic-coding/permissions-and-plan/)
+
+**11. C.** Generative UI helps when needs vary; for a repeated task, a fixed screen is faster and more predictable. (A) adds variation where users want the same thing every time; (B) overstates it; and (D) goes too far; a fixed widget in the chat can serve it well. *Domain 1, Agents and Workflows (1.1 Architecture and Runtime Selection). Read:* [20.10 Should the AI design the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/screens-the-ai-designs/)
+
+**12. A.** Intent over navigation still needs a plan: a skill gives the steps, and the eval checks them. (B) makes every widget match, (C) breaks on any other wording, and (D) leaves the result to chance. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [20.15 How do the pieces fit together?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/how-the-pieces-fit/)
+
+**13. D.** Composing from approved parts keeps screens safe and predictable, and a schema enforces the list. (A) trusts the sandbox for everything, (B) accepts any name, and (C) moves to open screens, which this step doesn't use. *Domain 6, Prompt and Context Engineering (6.3 Structured Output and Defensive Parsing). Read:* [20.10 Should the AI design the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/screens-the-ai-designs/)
+
+**14. B.** Data a user may not see is never sent to them; the server decides by role. (A) sends the data and trusts the page to hide it, (C) asks the model to enforce a rule, and (D) still sends the data. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.4 Who does a click act as?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/who-a-click-acts-as/)
+
+**15. B.** The model knows only what the widget tells it, so a widget reports state that matters to the conversation. (A) is the mistake: the model doesn't see the screen; (C) puts words in the user's mouth; and (D) throws away the conversation. *Domain 6, Prompt and Context Engineering (6.1 Context Management for Long-Running Sessions). Read:* [20.8 What does the model know about the screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/what-the-model-knows-about-the-screen/)
 
 </details>
 

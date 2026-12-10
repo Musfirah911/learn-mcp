@@ -128,7 +128,7 @@ Deploy, then give me a test checklist for Claude (web and Desktop) and ChatGPT c
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A `show_orders` tool is meant to display an orders table widget. In Claude, the tool returns data, but no widget appears. The `ui://orders-table` resource exists. What is the most likely missing piece? *Choose one.*
 
@@ -200,10 +200,45 @@ Deploy, then give me a test checklist for Claude (web and Desktop) and ChatGPT c
 - **C.** Test the page in a test host with sample results, and check each of its states
 - **D.** Take a screenshot of the widget in one client and compare it with the designer's mock-up
 
+**11.** A "Next page" button in the orders widget must load more orders. How should the widget get them? *Choose one.*
+
+- **A.** Call `/mcp` itself with a copy of the user's token that the tool result put into the widget
+- **B.** Include every page in the first tool result, so the button only shows rows the widget already has
+- **C.** Send the model a chat message asking it to call the tool for the next page on the user's behalf
+- **D.** Ask the host to call the server's tool, so the call runs as the signed-in user, with its checks
+
+**12.** The orders widget has a hard-coded white background. In a host's dark mode, it shows as a glaring white box. What should it do? *Choose one.*
+
+- **A.** Use the theme and style variables the host passes in, with fallbacks for any that are missing
+- **B.** Ship two separate widgets, one for light and one for dark, and let the model choose between them per answer
+- **C.** Force a light theme everywhere, so the widget looks the same in every client and every mode
+- **D.** Detect the operating system's colour scheme only, and ignore the host's own theme setting
+
+**13.** A status widget shows each order's state only as a green or red dot. Some users can't tell the colours apart. What should change? *Choose one.*
+
+- **A.** Use brighter shades of green and red, so the difference between the two colours stands out more
+- **B.** Show the state's name in a tooltip that appears when the user hovers over the dot
+- **C.** Leave the widget as it is, as the model's text reply beside it already describes each state
+- **D.** Add a text label for each state, use proper HTML elements and make the widget work from the keyboard
+
+**14.** A widget loads React from a CDN with a `<script>` tag. In the chat, it renders blank. What does this bootcamp do? *Choose one.*
+
+- **A.** Switch to a better-known CDN, as hosts allow scripts from the largest public CDNs by default
+- **B.** Inline only the CSS in the HTML file, and keep loading React from the CDN as it is large
+- **C.** Bundle React and the widget's code into one self-contained HTML file as the `ui://` resource
+- **D.** Ask each user to allow the CDN in their client's settings once, before they first open the widget
+
+**15.** A delete button in the orders widget calls `delete_order`. The tool is marked as app-only, so the model never sees it. Is that enough protection? *Choose one.*
+
+- **A.** No: the server must still check the role, then confirm the delete, as anyone can call the tool
+- **B.** Yes: a tool the model can't see can only be called from the widget, which shows the button to admins only
+- **C.** Yes, as long as the widget itself checks the user's role before it shows the delete button to them
+- **D.** No: app-only tools are refused by ChatGPT, so the delete button must be removed from the widget
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. A.** A tool links to its screen through its metadata, which names the `ui://` resource. (B) blames a cache, but reconnecting doesn't add a link the tool never declared, (C) invents a rule, since the widget comes from the tool's metadata whatever the result holds, and (D) is about list changes, not rendering. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [20.3 How does a tool get a screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/how-an-mcp-app-works/)
 
@@ -224,6 +259,16 @@ Deploy, then give me a test checklist for Claude (web and Desktop) and ChatGPT c
 **9. B.** The model chooses screens through the tools' names and descriptions. (A) doubles the payload, (C) adds guidance far from the tools while their descriptions still mislead, and (D) is a Messages API setting, not something a server can set for Claude or ChatGPT. *Domain 6, Prompt and Context Engineering (6.2 Prompt Revision). Read:* [17.2 How does the model pick the right tool?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/a-tool-is-its-description/)
 
 **10. C.** Test the page on its own with sample data first, then in each client. (A) checks the code, not how the page behaves with real results, (B) tests by hand in one client with no fixed sample data, and (D) is one manual look. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [MCP Apps field guide F1, Testing a page](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/field-guide-mcp-apps/#f1-testing-a-page)
+
+**11. D.** A widget's tool calls go through the host, acting as the signed-in user, so the server checks them like any other call. (A) puts a token in the page, where any script in it could take it, (B) sends far too much data up front, and (C) works, but slowly and indirectly, and spends model turns on a button click. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [20.4 Who does a click act as?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/who-a-click-acts-as/)
+
+**12. A.** MCP Apps pass the host's theme into the widget, so it can match the chat around it. (B) doubles the widgets and gives the model a styling job, (C) keeps the glare the user complained about, and (D) can disagree with the host, which may differ from the operating system. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.3 How does a tool get a screen?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/how-an-mcp-app-works/)
+
+**13. D.** Widgets are part of the product, so accessibility rules apply: never colour alone, and work with keyboards and screen readers. (A) still depends on telling two colours apart, (B) hides the label from keyboard and touch users, and (C) makes the screen unusable for some people. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [MCP Apps field guide F2, The interactive-connector checklist](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/field-guide-mcp-apps/#f2-the-interactive-connector-checklist)
+
+**14. C.** The widget runs in a sandbox that blocks outside origins unless declared; a self-contained bundle needs nothing from outside. (A) invents a default allow-list, (B) still loads the script the sandbox blocks, and (D) puts a setup step on every user. *Domain 2, Applications and Integration (2.2 Application Boundary and Surface Behavior). Read:* [20.6 What can the page reach?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/the-sandbox/)
+
+**15. A.** Hiding a tool from the model is not access control; the server checks every call, whoever sends it. (B) trusts the screen to protect a tool anyone with a token can call, (C) puts the check in code the user's browser runs, and (D) invents a ChatGPT rule and misses the real problem. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [20.5 Does hiding a tool protect it?](https://agentfactory.panaversity.org/building-ai-workers/mcp-apps/hidden-is-not-protected/)
 
 </details>
 

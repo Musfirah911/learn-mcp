@@ -137,7 +137,7 @@ Run the migrations against the production branch, deploy, and give me prompts to
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A Worker opens a new direct connection to Postgres on every request. Under load, the database refuses new connections. What change fits a Worker? *Choose one.*
 
@@ -209,10 +209,45 @@ Run the migrations against the production branch, deploy, and give me prompts to
 - **C.** It is a leak only if the message names the other company; keep both, and log each access denial
 - **D.** The tool should throw an exception for both cases, so the client shows a generic error
 
+**11.** A team adds a separate `INSERT` policy on `orders` with `WITH CHECK (true)`, because "inserts don't need filtering". A tool then inserts an order for another company, and it succeeds. What is the fix? *Choose one.*
+
+- **A.** Make the INSERT policy's `WITH CHECK` compare `org_id` with the company set for the transaction
+- **B.** Add a second `USING` clause to the `SELECT` policy, so the inserted row can't be read back afterwards
+- **C.** Rely on the tool to set `org_id` from the token, as policies are only meant to filter what is read
+- **D.** Revoke `INSERT` from the connector role and have the Worker write orders through the owner role
+
+**12.** A background script opens a new connection and forgets to call `set_config` before querying `orders`. The policy compares `org_id` with `current_setting('app.tenant_id', true)`. What happens? *Choose one.*
+
+- **A.** The query sees every company's rows, as a missing setting means the policy doesn't apply to it
+- **B.** The query uses whichever company was last set on that pooled connection, so it may see another company's rows
+- **C.** The query fails with an error each time, as `current_setting` throws when the setting doesn't exist
+- **D.** No company is set, so the comparison is never true: the query sees no rows, and any write is refused
+
+**13.** A teammate adds a view, `sales_by_customer`, created by the owner role, and the connector reads it. A user sees totals for every company. What went wrong? *Choose one.*
+
+- **A.** The view needs its own `WHERE org_id = ...` filter added by each tool, as views can't have policies
+- **B.** The connector role needs `SELECT` on the view only, not on the tables, so the policies can't be skipped
+- **C.** Hyperdrive cached one company's totals and served them to the others, so caching must be turned off
+- **D.** By default a view runs with its owner's rights, skipping the policies, so use `security_invoker` views
+
+**14.** A learner wants to try a migration that drops and rebuilds a column, without risking the data their deployed step uses. What does Neon offer for this? *Choose one.*
+
+- **A.** A read replica of the production branch, where migrations can run without touching the main data
+- **B.** A new branch from the step's branch: an instant copy-on-write copy to try the migration out on
+- **C.** A database dump to their laptop, restored into a local Postgres that matches Neon's version
+- **D.** A transaction around the migration on the production branch, rolled back if anything looks wrong
+
+**15.** To save time, the Worker connects with the owner role that runs migrations, with `FORCE ROW LEVEL SECURITY` on every table. What does a separate connector role add? *Choose one.*
+
+- **A.** Nothing: forced row-level security already applies to the owner, so the two roles are protected the same way
+- **B.** Faster queries, as Postgres skips its policy checks for roles that have no right to change the schema
+- **C.** The connector can't change the schema and has no `BYPASSRLS` or `TRUNCATE`, so it can't undo the guard
+- **D.** Separate billing in Neon, so the team can see how much of its usage comes from the Worker's queries
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. B.** Short-lived Workers need pooling, which Hyperdrive provides. (A) keeps state in memory and shares it unsafely, (C) moves the limit without fixing the pattern, and (D) still opens a connection per request, so the limit is hit again at the next peak. *Domain 2, Applications and Integration (2.4 Integration Resilience). Read:* [19.17 What if the database is slow or asleep?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/a-database-behind-a-stateless-server/)
 
@@ -233,6 +268,16 @@ Run the migrations against the production branch, deploy, and give me prompts to
 **9. C.** A matrix tries the forbidden path everywhere, and planted bugs prove the test can fail. (A) tests the allowed path, (B) relies on people, and (D) finds leaks after they happen. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [19.12 How do you prove the data stays apart?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/proving-the-data-stays-apart/)
 
 **10. B.** Different answers tell an attacker which IDs belong to others. (A) ignores that existence is information, (C) misses that the different wording itself confirms the order exists, and (D) loses a recoverable error for the honest case. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
+
+**11. A.** `WITH CHECK` decides which rows may be written, so it must test the company just as `USING` does for reads. (B) hides the bad row instead of refusing it; (C) drops the second guard; row-level security exists for the day the tool code is wrong; and (D) moves writes to a role that can change the schema. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.8 What if a query forgets its company filter?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/row-level-security/)
+
+**12. D.** With `missing_ok` set to true, a setting that was never set comes back as null, and a policy that needs a match fails closed. (A) has the policy failing open, the opposite of what forced RLS with this check does; (B) describes the bug a session-level `SET` causes; `set_config(..., true)` lasts only for the transaction; and (C) forgets the `true` argument, which makes a missing setting return nothing instead of raising an error. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.9 What if the last call's company is still set?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/one-company-per-transaction/)
+
+**13. D.** Views are one of the gaps row-level security doesn't cover by itself; `security_invoker` makes the caller's policies apply. (A) puts the guard back in tool code, which is what RLS backs up; (B) makes the leak worse: granting only the view is how an owner-rights view skips the policies; and (C) blames caching for a leak the view causes on every call. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
+
+**14. B.** Branches are cheap, instant copies, which is why this bootcamp uses one per step and per environment. (A) can't run migrations: read replicas don't accept writes; (C) takes far longer and drifts from Neon's settings and extensions; and (D) still runs against the data that's in use, and not every mistake shows up before the commit. *Domain 2, Applications and Integration (2.3 Configuration and SDLC Integration). Read:* [Field guide F2, Neon from zero](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/field-guide-business-data-and-retrieval/#f2-neon-from-zero)
+
+**15. C.** Forced RLS applies the policies to the owner, but the owner can still alter or drop them; least privilege takes that power away. (A) forgets that the owner can disable RLS, drop policies or truncate tables; (B) has it backwards; the policies apply to every role that isn't exempt; and (D) names a side benefit at best, not the security reason. *Domain 7, Security and Safety (7.2 Deterministic Guardrails and Least Privilege). Read:* [19.10 What can still leak when the rows are safe?](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/where-the-guarantee-stops/)
 
 </details>
 

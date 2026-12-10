@@ -27,7 +27,7 @@ Read these before you start:
 
 The exam doesn't ask you to build a server. It shows you someone else's server at the moment something goes wrong, and asks what they should do next. Three of the four choices are tempting, because each sounds like good practice: retry it, tell the model in the prompt, give it more access, switch to a bigger model. The right answer is usually the one that fixes the cause, in the place where it is enforced or read, and no more. You have made that choice many times in this bootcamp on Stockroom's server. This step teaches you to recognise it in a stranger's story.
 
-It also makes your preparation honest. A score is evidence, like a passing test. Before you revise, you measure where you are, from two sources: the 210 practice questions in steps 1 to 21, scored by your own tool, and the book's sample exam. Revising on a feeling wastes time on what you already know.
+It also makes your preparation honest. A score is evidence, like a passing test. Before you revise, you measure where you are, from two sources: the 315 practice questions in steps 1 to 21, scored by your own tool, and the book's sample exam. Revising on a feeling wastes time on what you already know.
 
 ## What you will learn
 
@@ -114,7 +114,7 @@ In step-22-know-the-exam/scorer/, build a small TypeScript command-line tool tha
 
 Then run `npm test` and `npm run score` yourself. Mark one step by hand and check the tool agrees with you. A tool that miscounts would mislead every later decision.
 
-**5. Answer and score the practice questions.** Every step from 1 to 21 ends with ten practice questions. If you wrote your answers in a step's `NOTES.md` when you did it, copy them into `work/practice-answers.md`. For every step you haven't answered, answer now, **without AI and without opening the answers**, in sittings of three steps (thirty questions, about an hour), and write the line before you open anything. Then run the scorer. In `NOTES.md`, write your three lowest domains and the objectives behind most of your misses.
+**5. Answer and score the practice questions.** Every step from 1 to 21 ends with fifteen practice questions. If you wrote your answers in a step's `NOTES.md` when you did it, copy them into `work/practice-answers.md`. For every step you haven't answered, answer now, **without AI and without opening the answers**, in sittings of two steps (thirty questions, about an hour), and write the line before you open anything. Then run the scorer. In `NOTES.md`, write your three lowest domains and the objectives behind most of your misses.
 
 **6. Check the practice the guide asks for.** The guide's section 6, "How to Prepare", asks you to build a tool-using Claude agent or workflow with custom tools or an MCP server, structured outputs, prompt caching, an evaluation against a golden set and deterministic guardrails, and to practise eight Foundations competencies. Make `work/practice-as-the-guide-asks.md`, **without AI**: one row for each element and each competency, the step and file where you did it (your MCP server, step 17's eval script, step 16's guardrails), whether you did it **live** or only **read** about it, and, for each gap, the Part II step or book chapter that covers it. Expect gaps: the Agent SDK, prompt caching, streaming and LLM-as-judge calibration are mostly Part II. Step 23 closes one gap by building it.
 

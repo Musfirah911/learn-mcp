@@ -118,7 +118,7 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 
 ## Practice questions
 
-> 📝 **Practice in the CCDV-F 1.1 style.** Ten scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
+> 📝 **Practice in the CCDV-F 1.1 style.** Fifteen scenario questions, written like the exam's: each has four options and one right answer. Answer them on your own, without AI and without your code open, in about two minutes each. Write your answers on one line in this step's `NOTES.md` (for example `Practice: 1 B, 2 D, 3 A, …`) before you open the answers, then mark them. They were written for this bootcamp, so they are not the exam's own questions, and they aren't graded: they add nothing to this step's submission checklist. If you miss one, read the book section its answer names. [Step 22](../step-22-know-the-exam/) brings your scores together by exam domain.
 
 **1.** A server exposes each note at `note://{id}`. A product manager asks whether the model will read these resources on its own whenever it needs a note. What is the accurate answer? *Choose one.*
 
@@ -190,10 +190,45 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 - **C.** A test that calls the resource handler function directly with an ID, and checks the note's text
 - **D.** A snapshot test of the server's resources/templates/list response, compared to a saved file
 
+**11.** Which line matches each MCP primitive with who usually decides to use it? *Choose one.*
+
+- **A.** Tools: the user decides. Resources: the model decides. Prompts: the app picks them for the user
+- **B.** All three: the model decides, after reading each one's description in the server's lists
+- **C.** Tools: the model decides. Resources: the app or the user decides. Prompts: the user picks them from a menu
+- **D.** Tools and resources: the model decides. Prompts: the server pushes them when its lists change
+
+**12.** A developer makes reading `note://{id}` also mark the note as read and add one to a view counter. What is wrong with this design? *Choose one.*
+
+- **A.** Nothing is wrong, as long as the counter is stored in Workers KV and not in the Worker's memory between calls
+- **B.** Reading a resource should change nothing, so a change of state belongs in a tool, with annotations the host can see
+- **C.** The counter is fine, but the template must change to `note://{id}/read`, so the client knows reading has effects
+- **D.** Resources can't return text, so the note's body should move into a tool while the counter stays in the resource
+
+**13.** A user picks `summarize_notes` from the slash menu and types "pricing" as its `topic` argument. What does the server send back? *Choose one.*
+
+- **A.** Messages built from the prompt's template with the topic filled in, for the client to put in the chat
+- **B.** The finished summary of every pricing note, written on the server before anything is sent back to the chat
+- **C.** A tool call that the model must run straight away, which then returns the summary of the pricing notes
+- **D.** A skill file with steps for summarizing notes, which the client loads into the model's context on demand
+
+**14.** Users want the model to find notes that mention a word they type, such as "Karachi". Should this be a resource or a tool? *Choose one.*
+
+- **A.** A resource template `note://search/{word}`, as any lookup that only reads data must be a resource in MCP
+- **B.** A prompt with a `word` argument, as the user is the one who types the word they want to find
+- **C.** A resource that lists every note, so the client can attach them all and the model can scan their text
+- **D.** A tool, as the model must pass the search word itself at the moment it decides to search
+
+**15.** A server has a resource template `note://{id}`. A client's resource list shows five notes, but the user has 500. Why can this be fine? *Choose one.*
+
+- **A.** The list is paged with a cursor, while the template lets the client read any note by its ID
+- **B.** It can't be fine: a server must return all 500 notes in one list, or the missing notes can never be read
+- **C.** Clients cache only the first five resources of each server, so the rest appear after the cache refreshes
+- **D.** Templates only cover resources that appear in the list, so the server should list all 500 notes there
+
 ### Answers
 
 <details>
-<summary>Open the answers only after you have answered all ten</summary>
+<summary>Open the answers only after you have answered all fifteen</summary>
 
 **1. D.** Tools are model-controlled, resources are application-controlled and prompts are user-controlled. (A) and (C) describe tools, not resources, and (B) confuses a change notice with reading the data. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
 
@@ -214,6 +249,16 @@ Deploy, then tell me how to attach a note as a resource and run the prompt in cl
 **9. D.** Injection travels in any text the model reads, whoever attached it. (A) and (B) assume trust that isn't there, and (C) removes the markup but leaves the instruction in plain text. *Domain 7, Security and Safety (7.1 Prompt Injection and Jailbreak Defense). Read:* [17.7 What if a record tells the AI what to do?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/untrusted-output/)
 
 **10. B.** Calling the server the way a client does checks the whole path. (A) and (C) test pieces without going through MCP, and (D) checks that the template is listed but never reads a note. *Domain 4, Eval, Testing, and Debugging (4.1 Evaluation Design). Read:* [17.6 How do you trust a connector an agent wrote?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/specify-generate-verify/)
+
+**11. C.** Tools are model-controlled, resources are application-controlled (the app or user attaches them), and prompts are user-controlled. (A) reverses the roles of tools and resources and gives prompts to the app, (B) treats every primitive as a tool, which loses the point of having three, and (D) has the server choose prompts, when a list-changed notice only says a list changed. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
+
+**12. B.** Resources are read-only data the app may attach at any time, even several times, so side effects there are hidden and repeated. (A) fixes where the counter lives but not the hidden write on every read; (C) renames the address, but a client still reads resources without asking anyone; and (D) is false: resources commonly return text. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
+
+**13. A.** A prompt is a template: `prompts/get` returns messages with the arguments filled in, and the model does the work in the chat. (B) has the server do the model's work; prompts return messages, not answers; (C) mixes up a prompt with a tool; a prompt doesn't call anything by itself; and (D) describes skills over MCP (step 10), which are a different mechanism. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
+
+**14. D.** Searching is an action the model takes with an argument it chooses, which is exactly what tools are for. (A) stretches templates into a query language, and the app, not the model, chooses resources, (B) makes the user start a ready-made message when the model needs to search mid-answer, and (C) floods the context with every note to answer one search. *Domain 8, Tools and MCP (8.3 Capability Mechanism Selection). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
+
+**15. A.** `resources/list` returns pages with a cursor, and a template covers resources that are never listed. (B) ignores pagination and makes one response hold everything; (C) invents a client cache limit that the protocol doesn't have; and (D) has templates backwards; they exist for resources too many to list. *Domain 8, Tools and MCP (8.2 MCP Server Development and Integration). Read:* [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail)
 
 </details>
 

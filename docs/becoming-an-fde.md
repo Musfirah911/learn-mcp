@@ -232,5 +232,6 @@ I'm reading docs/becoming-an-fde.md. Coach me, and don't answer for me. Use simp
 ## Read next
 
 - [The FDE 2027 Master Plan](https://agentfactory.panaversity.org/fde-2027-master-plan), the book's plan for training FDEs
+- [Automating Repeatable Processes with AI](https://agentfactory.panaversity.org/automating-repeatable-processes/overview/), a case study for FDEs: turning a client's process into one its own staff can run, with people in charge of the decisions that matter. Read it before client work
 - [The Agent Factory Stack](agent-factory-stack.md), the tools you build with
 - [The FDE Hackathon](fde-hackathon.md), your first chance to show what you can build
