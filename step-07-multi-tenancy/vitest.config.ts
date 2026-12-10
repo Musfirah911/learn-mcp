@@ -40,8 +40,10 @@ export default defineConfig(async () => {
       setupFiles: ["./test/setup.ts"],
       // The first request in each test file starts a fresh Workers runtime and
       // loads the whole bundle, Better Auth included, which can take over the
-      // default 5 seconds on a cold start. Later requests take milliseconds.
-      testTimeout: 30_000,
+      // default 5 seconds on a cold start. Each tool call that reaches Neon is
+      // also a round trip to the branch's region (about 3 seconds from a far-away
+      // network), and some tests make ten calls in a row, so they get 90 seconds.
+      testTimeout: 90_000,
       // Making a Neon branch and waking its compute takes a little while.
       hookTimeout: 120_000,
     },

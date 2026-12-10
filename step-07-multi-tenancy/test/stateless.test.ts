@@ -29,17 +29,29 @@ describe("tool list", () => {
       "list_orders",
       "get_sales_summary",
       "create_order",
+      "list_my_companies",
+      "get_company_settings",
+      "update_company_settings",
+      "invite_member",
+      "remove_member",
     ]);
+
+    // The writes and their hints; every other tool only reads.
+    const writes: Record<string, NonNullable<ListedTool["annotations"]>> = {
+      // Adds an order, never changes or deletes one; twice makes two orders.
+      create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Overwrites the old values; the same call twice leaves the same settings.
+      update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      // Adds a pending invitation; a repeat returns the same one.
+      invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      // Takes away someone's access; removing them again changes nothing more.
+      remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    };
 
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
       expect(tool.outputSchema, tool.name).toBeDefined();
-      // create_order is the one write: it adds an order, never changes or
-      // deletes one, and calling it twice makes two orders.
-      const expected =
-        tool.name === "create_order"
-          ? { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
-          : { readOnlyHint: true, destructiveHint: false };
+      const expected = writes[tool.name] ?? { readOnlyHint: true, destructiveHint: false };
       expect(tool.annotations, tool.name).toMatchObject(expected);
     }
   });

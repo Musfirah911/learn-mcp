@@ -16,7 +16,7 @@
 	// Plain settings, not secrets. BETTER_AUTH_SECRET is a secret: it goes in .dev.vars
 	// locally and `wrangler secret put` for the deployed Worker. The Worker holds no
 	// Neon connection string at all: it reaches Neon through the HYPERDRIVE binding
-	// below. The KV notes from steps 2 to 4 are gone, so there is no KV binding.
+	// below. The KV notes from steps 2 to 4 are gone; KV now only caches company settings.
 	"vars": {
 		// This Worker's public origin: the OAuth issuer, and /mcp is the token audience.
 		// .dev.vars overrides it with http://localhost:8787 for `npm run dev`.
@@ -65,6 +65,16 @@
 		{
 			"binding": "HYPERDRIVE_ENTERPRISE_1",
 			"id": "e58491941ba34eddb2210eecd9bfc6b9"
+		}
+	],
+	// A cache of each company's settings; the source of truth is Neon. Every key is
+	// org:<orgId>:settings, built with tenantKey(), never by hand. Create it once with:
+	//   npx wrangler kv namespace create learn-mcp-step-07-settings
+	// then replace the id below with the one it prints. Tests use a local simulated one.
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS_CACHE",
+			"id": "a7ff69435d4c45beac9839960171283a"
 		}
 	]
 }

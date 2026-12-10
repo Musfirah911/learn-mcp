@@ -4,9 +4,14 @@ import { registerAnswerBusinessQuestion } from "./tools/answer-business-question
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 
 /**
  * Builds a brand-new MCP server for one request.
@@ -38,6 +43,14 @@ export function createServer(): McpServer {
   registerListOrders(server, env);
   registerGetSalesSummary(server, env);
   registerCreateOrder(server, env);
+
+  // The company tools: the caller's own memberships, the company's settings
+  // (Neon, cached in KV) and its members (D1, admins only).
+  registerListMyCompanies(server, env);
+  registerGetCompanySettings(server, env);
+  registerUpdateCompanySettings(server, env);
+  registerInviteMember(server, env);
+  registerRemoveMember(server, env);
 
   return server;
 }

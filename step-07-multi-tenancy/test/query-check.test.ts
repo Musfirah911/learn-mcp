@@ -7,6 +7,7 @@ import { type OrderFilters, decodeCursor, listOrders } from "../src/sales/orders
 import { SUMMARY_GROUPS, salesSummary } from "../src/sales/orders";
 import { QUESTIONS, QUESTION_NAMES, runQuestion } from "../src/sales/questions";
 import { describeTables } from "../src/sales/schema";
+import { readSettings, updateSettings } from "../src/sales/settings";
 import { asConnector, withOwnerDb } from "./db";
 import { ALICE_CUSTOMER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./tenants";
 
@@ -114,6 +115,26 @@ describe("every business query filters by org_id itself", () => {
   it("compare_designs: the spreadsheet count and the anomalies", async () => {
     await expectFiltersByOrg("flatRowCount", flatRowCount);
     await expectFiltersByOrg("findAnomalies", findAnomalies);
+  });
+
+  it("get_company_settings and update_company_settings", async () => {
+    await expectFiltersByOrg("readSettings", readSettings);
+    // The update, with row-level security out of the way: only Bob's row may
+    // change. (Both companies start on USD; the transaction rolls back.)
+    await withOwnerDb(async (db) => {
+      await db.query("BEGIN");
+      try {
+        const updated = await updateSettings(db, bobOrg, "query-check", { currency: "PKR", sales_threshold: 123.45 });
+        expect(updated).toMatchObject({ currency: "PKR", sales_threshold: 123.45 });
+        const { rows } = await db.query<{ org_id: string }>(
+          `SELECT org_id FROM public.company_settings WHERE org_id = ANY($1) AND currency = 'PKR'`,
+          [[aliceOrg, bobOrg]],
+        );
+        expect(rows.map((r) => r.org_id)).toEqual([bobOrg]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
   });
 
   it("describe_schema: the tables and their row counts", async () => {

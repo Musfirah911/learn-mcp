@@ -32,6 +32,11 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "list_orders", args: { limit: 5 } },
   { name: "get_sales_summary", args: { group_by: "month" } },
   { name: "create_order", args: { customer: "nobody@example.com", items: [{ product: "Nothing", quantity: 1 }] } },
+  { name: "list_my_companies", args: {} },
+  { name: "get_company_settings", args: {} },
+  { name: "update_company_settings", args: { currency: "USD" } },
+  { name: "invite_member", args: { email: "nobody@example.com" } },
+  { name: "remove_member", args: { email: "nobody@example.com" } },
 ];
 
 describe("a removed member", () => {
@@ -146,7 +151,7 @@ describe("every tool goes through registerTenantTool", () => {
   >;
   const toolFiles = Object.entries(sources).filter(([, source]) => /registerTenantTool\(|\.registerTool\(/.test(source));
 
-  it("found the seven tool files", () => {
+  it("found one file per tool", () => {
     expect(toolFiles).toHaveLength(VALID_CALLS.length);
   });
 

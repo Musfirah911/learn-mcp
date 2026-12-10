@@ -45,9 +45,9 @@ The company never comes from a tool argument, a header, a URL, a cursor or the m
 
 ## 4. Every place this server touches company data, and the plan
 
-The server has seven tools and **no resources, no prompts and no KV binding**. Nothing keeps a company in module-level state.
+The server has twelve tools, **no resources and no prompts**, and one KV namespace (the settings cache, 4.5). Nothing keeps a company in module-level state.
 
-**Status.** Done: the tenant module (`src/tenant/`), every tool registered through `registerTenantTool` with strict inputs, the cursor bound to its owner, the per-call log line, the `list_company_members` log fix, the tenants catalog (migration 0008) and the tenant router (`src/tenant/router.ts`), and `npm run neon:migrate:all`. Still to do: settings and member tools, KV, and the error-log fields in 4.6.
+**Status.** Done: the tenant module (`src/tenant/`), every tool registered through `registerTenantTool` with strict inputs, the cursor bound to its owner, the per-call log line, the `list_company_members` log fix, the tenants catalog (migration 0008) and the tenant router (`src/tenant/router.ts`), `npm run neon:migrate:all`, the company tools (`list_my_companies`, the settings tools on migration 0009 with the KV cache, `invite_member`, `remove_member`) and the `/accept-invitation` page. Still to do: the error-log fields in 4.6.
 
 ### 4.1 Request context
 
@@ -70,11 +70,11 @@ The server has seven tools and **no resources, no prompts and no KV binding**. N
 | `list_orders` | Neon | **Done.** The cursor carries `{ d, id, o: orgId, u: userId }` and is refused for any other company or user, with the same text as a broken cursor (lessons 18.12 rule 4, 19.10 rule 2). | Routing only. |
 | `get_sales_summary` | Neon | `forTenant` → `salesSummary` | Same. |
 | `create_order` (write) | Neon | `forTenant` → `createOrder` | Same. The write lands in whichever database the router picks, still under RLS `WITH CHECK`. |
-| New: `list_my_companies` | D1 memberships | – | Lists the caller's own memberships only (by `userId` from the token), marks the current one, and tells the user to reconnect to switch. Changes nothing. |
-| New: `get_company_settings` / `update_company_settings` | Neon `company_settings` (RLS) + KV cache | – | Read and write through `forTenant`; admin check from `TenantContext.role`; cache under `tenantKey(ctx, "settings")`, cleared on update. |
-| New: `invite_member` / `remove_member` | D1 (Better Auth adapter) | – | Admin only. The organization ID is always `ctx.orgId`; the tools never take one. Removal takes effect on the member's next call through the guard's membership check. |
+| `list_my_companies` | D1 `member` and `organization` | **Done** (`src/company/members.ts`). Lists only the caller's own memberships, by `userId` from the token, with name, role and which one this connection works in. No company IDs reach the model. Its text says to disconnect and reconnect to work in another company: no tool changes the company a token speaks for. | – |
+| `get_company_settings` / `update_company_settings` | Neon `company_settings` (RLS, migration 0009) + KV cache | **Done** (`src/company/settings.ts`, queries in `src/sales/settings.ts`). Any member reads; only an admin updates (`Forbidden (403)` for a member, checked from `TenantContext.role`). Reads and writes go through `forTenant`. Cached under `tenantKey(ctx, "settings")`; the update clears the key after its transaction commits. A company with no row is refused (no shared default). | – |
+| `invite_member` / `remove_member` | D1, through Better Auth's organization adapter | **Done** (`src/company/members.ts`). Better Auth's `/organization/*` endpoints expect a signed-in browser session, not the connector's OAuth token, so the tools write through the plugin's own adapter (`getOrgAdapter` with the plugin's options). The adapter checks no roles, so each tool checks `TenantContext.role` itself (`Forbidden (403)` for a member) and the module asserts it again. The organization ID is always `tenant.orgId`; the tools take an email, never an ID. `invite_member` returns an `/accept-invitation` link (the server sends no email); a repeat call returns the same pending invitation. `remove_member` refuses the caller's own address, cancels the person's pending invitations to this company, and the guard's membership check refuses their very next call. | – |
 
-**Done for all seven:** every input is `z.strictObject`, so an `org_id`, `orgId`, `user_id` or `userId` argument is refused, not ignored. `test/tenancy/access.test.ts` tries each one on every tool and checks `tools/list` shows no such field and `additionalProperties: false`.
+**Done for all twelve:** every input is `z.strictObject`, so an `org_id`, `orgId`, `user_id` or `userId` argument is refused, not ignored. `test/tenancy/access.test.ts` tries each one on every tool and checks `tools/list` shows no such field and `additionalProperties: false`.
 
 Every tool keeps the explicit `WHERE org_id = $1` in `src/sales/` as well as RLS (defence in depth), and `test/query-check.test.ts` keeps checking it.
 
@@ -85,7 +85,7 @@ Every tool keeps the explicit `WHERE org_id = $1` in `src/sales/` as well as RLS
 | `src/db/client.ts` `forTenant` | One `HYPERDRIVE` binding; takes the `TenantContext` (was the handler's `ctx`); `BEGIN`, `set_config('app.tenant_id', $1, true)`, run, `COMMIT` | **Done.** Asks the tenant router (`src/tenant/router.ts`) for the connection string: shared tier → `HYPERDRIVE`; enterprise → the binding in the context, from the fixed list in `src/tenant/databases.ts`; a missing binding throws, never falls back to shared. Still sets the company per transaction in **both** tiers, through one private helper. Still the only file that imports `pg` or opens a transaction. `test/tenancy/router.test.ts` checks no file in `src/tools/` or `src/sales/` mentions the tier, a binding or the router. |
 | `withClient` | Opens a client with no company | Stays private to the database module; tools can't call it. |
 | Tenants catalog | **Done** (migration 0008, `readTenantCatalog`, `npm run tenants:set` / `tenants:list`) | `public.tenants (org_id PK, tier 'shared' or 'enterprise', db_binding NULL or a binding name, CHECK that they agree)` in the shared Neon database, under the same RLS policy, so the connector can read only the caller's own row. Written only by an owner script. |
-| `company_settings` (new) | – | One row per company, `org_id` in the key, RLS forced, created for every company (no shared default). |
+| `company_settings` | **Done** (migration 0009) | One row per company, `org_id` the key, RLS forced. The connector has `SELECT` and `UPDATE` on the four value columns only (not `org_id`, no `INSERT` or `DELETE`). The row is created at onboarding by `npm run tenants:set`, in the database the company's data lives in; the migration backfills shared-tier companies. A company with no row is refused, never given a default. |
 
 ### 4.4 Resources and prompts
 
@@ -93,7 +93,7 @@ None today. The rule for any added later (the `ui://` widgets in step 9, the ski
 
 ### 4.5 KV
 
-No KV binding today (the notes from steps 2 to 4 are gone). New: a `learn-mcp-step-07-settings` namespace for the settings cache. Every key is built with `tenantKey(ctx, ...parts)`, which returns `org:<orgId>:...` from the verified context and rejects a part containing `:`. No code writes a KV key by hand.
+**Done.** One namespace, `learn-mcp-step-07-settings` (binding `SETTINGS_CACHE`), only for the settings cache. Every key is built with `tenantKey(ctx, ...parts)`, which returns `org:<orgId>:...` from the verified context and rejects a part containing `:`. No code writes a KV key by hand. A cached value also carries its `orgId` and is ignored unless it matches the caller's, so a key bug alone can't serve one company another's settings. Entries live 5 minutes.
 
 ### 4.6 Logs
 
@@ -126,7 +126,11 @@ Existing tests (`isolation`, `data-matrix`, `query-check`, `roles`) stay. New `t
 - Sign-in data (D1) is shared by every tier (see section 2).
 - In the bootcamp the dedicated database may share a Neon project with the shared tier (see section 2).
 - Timing differences between "not yours" and "doesn't exist" are accepted at this size and not tested (lesson 19.10, rule 7).
-- Invitations: the server sends no email (to be filled in with the invitation limits when `invite_member` is built).
+- **Invitations and email.** The server sends no email, so it can't prove anyone owns an address, and anyone can sign up with any address. So an invitation is accepted only by a signed-in user whose email matches it **and is verified** (`requireEmailVerificationOnInvitation: true` in `src/auth/auth.ts`; Better Auth's `/organization/accept-invitation` checks both). Without the verified check, whoever registered the invitee's address first could take the invitation. Because nothing sends a verification email, no account is verified on its own: an operator marks an address verified by hand, after checking it outside Stockroom (the admin who invited them can vouch). Until email sending exists, that manual step is part of every invitation. The admin passes the accept link on themselves; it is not secret on its own, since only the verified invitee can use it. Invitations expire after 48 hours, and a company has at most 100 pending.
+- **Better Auth's own organization endpoints stay reachable** with a browser session (for example `/organization/invite-member` and `/organization/remove-member`). They apply Better Auth's own role checks, not ours, and are not part of the connector. Locking them down is left for step 16.
+- **Removal.** A removed member's tokens and refresh tokens are not revoked; they are refused on the next request because the guard reads membership from D1 every time. Their account and other companies are untouched.
+- **Settings cache.** KV is eventually consistent: after an update, another Cloudflare location may serve the old settings for up to about a minute. The update clears the key after its commit, so a read in the same location sees the new values at once.
+- **Currency** is a label: changing it doesn't convert stored amounts, and the sales tools still report US dollars.
 
 ## 6. Test results
 

@@ -1,5 +1,6 @@
-import { expect } from "vitest";
+import { expect, inject } from "vitest";
 import { copyDemoCompany } from "../db/seed";
+import { type Db, withClient } from "../src/db/client";
 import { withOwnerDb } from "./db";
 
 /**
@@ -56,6 +57,26 @@ export async function setTenant(
       throw error;
     }
   });
+  // Its settings row in the database its data lives in, as onboarding
+  // (npm run tenants:set) makes it. A binding the test run has no database
+  // for gets none: the Worker refuses that company before any tool runs.
+  if (placement?.tier === "shared") await withOwnerDb((db) => ensureSettingsRow(db, orgId));
+  if (placement?.tier === "enterprise" && placement.dbBinding === "HYPERDRIVE_ENTERPRISE_1") {
+    await withClient(inject("enterpriseOwnerDatabaseUrl"), (db) => ensureSettingsRow(db, orgId));
+  }
+}
+
+/** The company's settings row with the defaults, if it has none (migration 0009). */
+export async function ensureSettingsRow(db: Db, orgId: string): Promise<void> {
+  await db.query("BEGIN");
+  try {
+    await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
+    await db.query(`INSERT INTO public.company_settings (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [orgId]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
 }
 
 /** Adds a company to the catalog as shared, leaving an existing row as it is. */
@@ -72,6 +93,7 @@ export async function ensureTenant(orgId: string): Promise<void> {
       await db.query("ROLLBACK").catch(() => {});
       throw error;
     }
+    await ensureSettingsRow(db, orgId);
   });
 }
 
@@ -89,6 +111,8 @@ export async function plantCompanies(aliceOrg: string, bobOrg: string): Promise<
   return withOwnerDb(async (db) => {
     expect(await copyDemoCompany(db, aliceOrg)).toMatchObject({ copied: true });
     expect(await copyDemoCompany(db, bobOrg)).toMatchObject({ copied: true });
+    await ensureSettingsRow(db, aliceOrg);
+    await ensureSettingsRow(db, bobOrg);
 
     await db.query("BEGIN");
     try {

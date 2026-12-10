@@ -29,6 +29,25 @@ export const mcpResource = (env: Pick<AuthEnv, "BETTER_AUTH_URL">): string =>
 /** The custom claim in the access token that names the chosen company. */
 export const ORG_CLAIM = "org_id";
 
+/**
+ * The organization plugin's options, shared by the plugin and by the member
+ * tools (src/company/members.ts), which write through the plugin's own
+ * database adapter with these same options.
+ */
+export const ORGANIZATION_OPTIONS = {
+  // Roles built in are owner, admin and member; we use admin and member
+  // only, so the creator gets admin.
+  creatorRole: "admin",
+  // An invitation lasts 48 hours (Better Auth's default, written out).
+  invitationExpiresIn: 48 * 60 * 60,
+  // The server sends no email, and anyone can sign up with any address. So
+  // an invitation is accepted only by a signed-in user whose email matches it
+  // AND is verified; Better Auth checks both in /organization/accept-invitation.
+  // Without the verified check, whoever registered the invitee's address
+  // first could take the invitation. TENANCY.md section 5.
+  requireEmailVerificationOnInvitation: true,
+} as const;
+
 /** The scopes the server knows. offline_access lets clients get refresh tokens. */
 const SCOPES = ["openid", "profile", "email", "offline_access"];
 
@@ -77,9 +96,8 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
     },
 
     plugins: [
-      // Companies (tenants), members and roles. Roles built in are owner, admin
-      // and member; we use admin and member only, so the creator gets admin.
-      organization({ creatorRole: "admin" }),
+      // Companies (tenants), members, roles and invitations.
+      organization(ORGANIZATION_OPTIONS),
 
       // Issues access tokens as signed JWTs (keys stored in D1, encrypted with
       // the secret) and publishes the public keys at /api/auth/jwks, so the

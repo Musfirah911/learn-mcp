@@ -10,6 +10,7 @@ const CONNECTOR = "stockroom_connector";
 /** Every table that holds a company's rows. */
 const TENANT_TABLES = [
   "public.categories",
+  "public.company_settings", // migration 0009
   "public.customers",
   "public.order_items",
   "public.orders",
@@ -25,6 +26,7 @@ const TENANT_TABLES = [
 /** Exactly what the connector may do, and nothing more (migration 0006). */
 const EXPECTED_GRANTS = [
   "public.categories SELECT",
+  "public.company_settings SELECT", // plus UPDATE on four columns only, checked below
   "public.customers SELECT",
   "public.order_items INSERT",
   "public.order_items SELECT",
@@ -75,6 +77,32 @@ describe("the connector role", () => {
       ),
     );
     expect(rows.map((r) => r.grant)).toEqual(EXPECTED_GRANTS);
+  });
+
+  it("may update only the settings values, never a settings row's company (migration 0009)", async () => {
+    const { rows } = await withOwnerDb((db) =>
+      db.query<{ column: string }>(
+        `SELECT a.attname AS column
+         FROM pg_attribute a
+         WHERE a.attrelid = 'public.company_settings'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+           AND has_column_privilege($1, a.attrelid, a.attnum, 'UPDATE')
+         ORDER BY 1`,
+        [CONNECTOR],
+      ),
+    );
+    expect(rows.map((r) => r.column)).toEqual([
+      "currency",
+      "fiscal_year_start_month",
+      "sales_threshold",
+      "updated_at",
+      "updated_by",
+    ]);
+    await expect(
+      asConnector("org-x", (db) => db.query(`UPDATE public.company_settings SET org_id = 'org-y' WHERE org_id = 'org-x'`)),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asConnector("org-x", (db) => db.query(`INSERT INTO public.company_settings (org_id) VALUES ('org-x')`)),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("can't create a table in either schema", async () => {

@@ -1,6 +1,7 @@
 /**
  * The three pages a user sees while connecting the server from Claude or
- * ChatGPT: sign in, pick a company, then approve the connection.
+ * ChatGPT: sign in, pick a company, then approve the connection. Plus
+ * /accept-invitation, where someone invited with invite_member joins.
  *
  * Better Auth redirects to each page with a signed OAuth query string. Each
  * page posts that query back unchanged as `oauth_query`, which lets Better
@@ -11,7 +12,7 @@
  * shown with textContent, so there is nothing to escape and nothing to inject.
  */
 
-export const PAGE_PATHS = ["/sign-in", "/select-company", "/consent"] as const;
+export const PAGE_PATHS = ["/sign-in", "/select-company", "/consent", "/accept-invitation"] as const;
 export type PagePath = (typeof PAGE_PATHS)[number];
 
 export function isPagePath(pathname: string): pathname is PagePath {
@@ -152,5 +153,95 @@ const answer = (accept) => async () => {
 };
 document.getElementById("allow").addEventListener("click", answer(true));
 document.getElementById("deny").addEventListener("click", answer(false));`,
+  },
+
+  // Where an invitee lands from the link invite_member returns. Not part of
+  // the OAuth flow: it uses the browser session, and Better Auth's own
+  // organization endpoints, which check that the signed-in user's email
+  // matches the invitation and is verified (requireEmailVerificationOnInvitation
+  // in src/auth/auth.ts). The page itself decides nothing.
+  "/accept-invitation": {
+    title: "Join a company",
+    html: `
+<div id="signed-out" hidden>
+  <p class="muted">Sign in with the email address the invitation was sent to. New here? Fill in your name too and choose “Create account”.</p>
+  <form id="form">
+    <label>Name (new accounts only) <input id="name" autocomplete="name"></label>
+    <label>Email <input id="email" type="email" required autocomplete="email"></label>
+    <label>Password <input id="password" type="password" required minlength="8" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+    <button type="button" id="sign-up">Create account</button>
+  </form>
+</div>
+<div id="invitation" hidden>
+  <p><span id="inviter"></span> invited you to join <strong id="company"></strong> as <strong id="role"></strong>.</p>
+  <button type="button" id="accept">Accept</button>
+  <button type="button" id="reject">Decline</button>
+</div>
+<p id="done" hidden></p>
+<p class="muted" id="who" hidden>Signed in as <span id="me"></span>. <button type="button" id="sign-out">Sign out</button></p>`,
+    script: `
+const invitationId = new URLSearchParams(location.search).get("id") || "";
+const show = (id, on = true) => { document.getElementById(id).hidden = !on; };
+
+// Better Auth's JSON API with the session cookie, without the OAuth query.
+async function api(path, body) {
+  const response = await fetch("/api/auth" + path, body === undefined
+    ? { credentials: "same-origin", headers: { Accept: "application/json" } }
+    : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = (data && data.code) || "";
+    if (code.includes("EMAIL_VERIFICATION")) {
+      throw new Error("Your email address isn't verified yet, so you can't accept. Stockroom sends no email: ask Stockroom support to verify your address, then reload this page.");
+    }
+    if (code === "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION") {
+      throw new Error("This invitation is for a different email address. Sign out and sign in with the address it was sent to.");
+    }
+    throw new Error((data && data.message) || "This invitation can't be used. It may have expired or been cancelled; ask your admin for a new one.");
+  }
+  return data;
+}
+
+async function load() {
+  if (!invitationId) return showError("This link has no invitation in it. Ask your admin for the link again.");
+  const session = await api("/get-session").catch(() => null);
+  if (!session || !session.user) return show("signed-out");
+  document.getElementById("me").textContent = session.user.email;
+  show("who");
+  try {
+    const invitation = await api("/organization/get-invitation?id=" + encodeURIComponent(invitationId));
+    document.getElementById("inviter").textContent = invitation.inviterEmail || "An admin";
+    document.getElementById("company").textContent = invitation.organizationName || "a company";
+    document.getElementById("role").textContent = invitation.role;
+    show("invitation");
+  } catch (e) { showError(e.message); }
+}
+
+const credentials = () => ({ email: document.getElementById("email").value, password: document.getElementById("password").value });
+document.getElementById("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try { await api("/sign-in/email", credentials()); location.reload(); } catch (e) { showError(e.message); }
+});
+document.getElementById("sign-up").addEventListener("click", async () => {
+  const name = document.getElementById("name").value.trim();
+  if (!name) return showError("Enter your name to create an account.");
+  try { await api("/sign-up/email", { ...credentials(), name }); location.reload(); } catch (e) { showError(e.message); }
+});
+document.getElementById("sign-out").addEventListener("click", async () => {
+  await api("/sign-out", {}).catch(() => {});
+  location.reload();
+});
+const finish = (message) => { show("invitation", false); document.getElementById("done").textContent = message; show("done"); showError(""); };
+document.getElementById("accept").addEventListener("click", async () => {
+  try {
+    await api("/organization/accept-invitation", { invitationId });
+    finish("You joined " + document.getElementById("company").textContent + ". To use it from your AI app, disconnect and connect the app again, and choose this company when you sign in.");
+  } catch (e) { showError(e.message); }
+});
+document.getElementById("reject").addEventListener("click", async () => {
+  try { await api("/organization/reject-invitation", { invitationId }); finish("You declined the invitation."); } catch (e) { showError(e.message); }
+});
+load();`,
   },
 };

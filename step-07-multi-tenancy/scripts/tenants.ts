@@ -4,9 +4,10 @@
 //   npm run tenants:set -- --org <company ID> --tier shared
 //   npm run tenants:set -- --org <company ID> --tier enterprise --db HYPERDRIVE_ENTERPRISE_1
 //
-// Writes only to the shared database (NEON_MIGRATE_URL), as its owner. The
-// Worker refuses any company with no row, so every company needs one before
-// its users can call a tool. Find company IDs with npm run auth:companies:remote.
+// Writes the catalog row to the shared database (NEON_MIGRATE_URL), as its
+// owner, and the company's settings row (with the defaults, if it has none)
+// to the database its data lives in. The Worker refuses any company with no
+// catalog row, so every company needs one before its users can call a tool. Find company IDs with npm run auth:companies:remote.
 //
 // Changing an existing company's placement does NOT move its data. Moving a
 // company between tiers is a planned operation (TENANCY.md section 2), so the
@@ -14,7 +15,7 @@
 
 import pg from "pg";
 import { ENTERPRISE_BINDINGS, isEnterpriseBinding } from "../src/tenant/databases.ts";
-import { SHARED, databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
+import { SHARED, type TenantDatabase, databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
 
 const argv = process.argv.slice(2);
 const command = argv[0];
@@ -90,7 +91,34 @@ async function set(): Promise<void> {
     throw error;
   }
   console.log(`${orgId}: ${tier}${binding ? ` in ${binding}` : ` (${SHARED} database)`}.`);
+
+  // The company's settings row (migration 0009), in the database its data
+  // lives in. The settings tools refuse a company without one: there is no
+  // shared default. Running set again for the same company keeps its values.
+  await createSettingsRow(orgId, tier === "enterprise" && binding ? databaseFromArgs(["--db", binding]) : shared);
+
   if (tier === "enterprise") {
     console.log(`Seed its data into its own database: npm run neon:seed -- --org ${orgId} --db ${binding}`);
+  }
+}
+
+/** Adds the company's settings row with the defaults, if it has none yet. */
+async function createSettingsRow(orgId: string, db: TenantDatabase): Promise<void> {
+  const target = db.url === shared.url ? client : new pg.Client({ connectionString: db.url, connectionTimeoutMillis: 15_000 });
+  if (target !== client) await target.connect();
+  try {
+    await target.query("BEGIN");
+    await target.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
+    const { rowCount } = await target.query(
+      `INSERT INTO public.company_settings (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`,
+      [orgId],
+    );
+    await target.query("COMMIT");
+    console.log(`Settings in ${describeDatabase(db)}: ${rowCount ? "created with the defaults" : "already there, kept"}.`);
+  } catch (error) {
+    await target.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    if (target !== client) await target.end().catch(() => {});
   }
 }
