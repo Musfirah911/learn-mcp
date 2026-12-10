@@ -1,0 +1,23 @@
+{
+  // The code that runs in Node, not in the Worker: the Neon migration runner and
+  // its command, and the test run's global setup that makes a Neon branch.
+  // Node 26 runs these .ts files directly, so imports name the .ts file.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": [
+    "./neon-migrate.ts",
+    "./neon-seed.ts",
+    "./neon-connector.ts",
+    "./neon-migrate-all.ts",
+    "./tenants.ts",
+    "./tenant-databases.ts",
+    "./sso-link.ts",
+    "./sso-provider-row.ts",
+    "../db/**/*.ts",
+    "../test/global/**/*.ts",
+    "../test/provided-context.d.ts"
+  ]
+}

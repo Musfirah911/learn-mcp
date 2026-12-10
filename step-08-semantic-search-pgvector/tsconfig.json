@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    // Type-check only: Wrangler bundles the code with esbuild, so tsc never emits files.
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    // Each file must compile on its own, because esbuild transpiles files one at a time.
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "forceConsistentCasingInFileNames": true,
+    // The Workers runtime types and @types/node both declare web globals (URL, crypto, ...).
+    // Skip checking declaration files so they don't clash; our own .ts files are still checked strictly.
+    "skipLibCheck": true,
+    // Worker runtime types come from `wrangler types`, plus Node's types for the built-in Node APIs.
+    "types": ["./worker-configuration.d.ts", "node"]
+  },
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"]
+}
