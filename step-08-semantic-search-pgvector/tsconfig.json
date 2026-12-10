@@ -9,6 +9,8 @@
     "moduleResolution": "bundler",
     // Each file must compile on its own, because esbuild transpiles files one at a time.
     "isolatedModules": true,
+    // src/search/*.ts is shared with the Node scripts, which need ".ts" in imports (type-check only, so this is safe).
+    "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,

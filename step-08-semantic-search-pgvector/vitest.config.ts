@@ -21,6 +21,9 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
+        // The AI binding would otherwise call Workers AI over the network and need
+        // a Cloudflare login. Tests use the deterministic embedder instead.
+        remoteBindings: false,
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
           bindings: {
@@ -29,6 +32,8 @@ export default defineConfig(async () => {
             // tests call http://localhost/mcp, so that is the token audience.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
             BETTER_AUTH_URL: "http://localhost",
+            // Selects the deterministic test embedder in src/search/embed.ts.
+            EMBEDDINGS: "test",
           },
         },
       }),

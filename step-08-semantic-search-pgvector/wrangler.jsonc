@@ -67,6 +67,12 @@
 			"id": "a6fbbaef3b544fd49818f60656c45d96"
 		}
 	],
+	// Workers AI: turns text into vectors (@cf/baai/bge-m3, 1,024 numbers each) for
+	// search by meaning. Tests don't use it (see vitest.config.ts: EMBEDDINGS=test,
+	// remoteBindings off), so unit tests and CI need no network or Cloudflare login.
+	"ai": {
+		"binding": "AI"
+	},
 	// A cache of each company's settings; the source of truth is Neon. Every key is
 	// org:<orgId>:settings, built with tenantKey(), never by hand. Create it once with:
 	//   npx wrangler kv namespace create learn-mcp-step-08-settings

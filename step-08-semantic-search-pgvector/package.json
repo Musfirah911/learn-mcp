@@ -15,6 +15,7 @@
     "neon:status": "node --env-file=.env scripts/neon-migrate.ts --status",
     "neon:migrate:all": "node --env-file=.env scripts/neon-migrate-all.ts",
     "neon:status:all": "node --env-file=.env scripts/neon-migrate-all.ts --status",
+    "embed": "node --env-file=.env scripts/embed.ts",
     "neon:seed": "node --env-file=.env scripts/neon-seed.ts",
     "neon:connector": "node --env-file=.env scripts/neon-connector.ts",
     "tenants:list": "node --env-file=.env scripts/tenants.ts list",
