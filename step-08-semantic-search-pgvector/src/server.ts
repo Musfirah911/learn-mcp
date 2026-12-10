@@ -9,7 +9,9 @@ import { registerGetSalesSummary } from "./tools/get-sales-summary";
 import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
+import { registerFindProducts } from "./tools/find-products";
 import { registerListOrders } from "./tools/list-orders";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 
@@ -51,6 +53,10 @@ export function createServer(): McpServer {
   registerUpdateCompanySettings(server, env);
   registerInviteMember(server, env);
   registerRemoveMember(server, env);
+
+  // Search by meaning over the company's own policies and product descriptions.
+  registerSearchSalesPolicy(server, env);
+  registerFindProducts(server, env);
 
   return server;
 }
