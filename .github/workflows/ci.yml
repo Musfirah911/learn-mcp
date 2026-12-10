@@ -16,6 +16,8 @@ jobs:
           cache: npm
           cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
       - run: npm ci
+      # .dev.vars is git-ignored; typecheck needs its keys to build the Env type.
+      - run: cp .dev.vars.example .dev.vars
       - run: npm run typecheck
       # Test embedder only: no secrets, no Neon. Fails if found-in-the-top-three
       # or correct abstentions drop below the floors in evals/retrieval.json.
