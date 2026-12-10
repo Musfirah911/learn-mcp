@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
+import { sso } from "@better-auth/sso";
 import { fetchClientMetadataResource, isAllowedMetadataHost } from "./cimd-fetch";
 
 /**
@@ -48,6 +49,22 @@ export const ORGANIZATION_OPTIONS = {
   requireEmailVerificationOnInvitation: true,
 } as const;
 
+/**
+ * Better Auth endpoints the Worker never serves. A company's identity provider
+ * is linked by Stockroom at onboarding (`npm run sso:link`), never through the
+ * API: every user here is the admin of their own personal company and could
+ * create more, so "only an org admin may register a provider" protects
+ * nothing. A provider registered by anyone could claim a customer's email
+ * domain and catch its staff's sign-ins. TENANCY.md section 6.
+ */
+export const DISABLED_AUTH_PATHS = [
+  "/sso/register",
+  "/sso/update-provider",
+  "/sso/delete-provider",
+  "/sso/request-domain-verification",
+  "/sso/verify-domain",
+] as const;
+
 /** The scopes the server knows. offline_access lets clients get refresh tokens. */
 const SCOPES = ["openid", "profile", "email", "offline_access"];
 
@@ -71,6 +88,7 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
     baseURL: env.BETTER_AUTH_URL,
     // Better Auth's own API lives under /api/auth (the default, written out for clarity).
     basePath: "/api/auth",
+    disabledPaths: [...DISABLED_AUTH_PATHS],
 
     // Users sign in with email and password, so there are no social login apps
     // or extra secrets. autoSignIn signs a new user in straight after sign-up.
@@ -80,8 +98,12 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
       user: {
         create: {
           // Every user belongs to a company: the first sign-up creates a
-          // personal company with the new user as its admin.
-          after: async (user): Promise<void> => {
+          // personal company with the new user as its admin. Except staff who
+          // arrive through their company's SSO: the plugin makes them a member
+          // of that company (organizationProvisioning below), and a personal
+          // company too would put a company picker in front of every sign-in.
+          after: async (user, context): Promise<void> => {
+            if (isSsoSignIn(context?.path)) return;
             await auth.api.createOrganization({
               body: {
                 name: `${user.name || user.email}'s company`,
@@ -169,6 +191,26 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
         isMetadataDocumentUrlAllowed: (clientIdUrl) =>
           isAllowedMetadataHost(clientIdUrl, env.CIMD_ALLOWED_HOSTS),
       }),
+
+      // Single sign-on with a company's own identity provider (OIDC here).
+      // Each provider row names one organization, so whoever signs in through
+      // it becomes a member of that company. SSO proves who someone is; the
+      // membership table, re-read on every /mcp request, still decides what
+      // they may do. TENANCY.md section 6.
+      sso({
+        organizationProvisioning: {
+          // New SSO staff join as members. The plugin adds a membership only
+          // when there is none, so an existing admin stays admin, and it skips
+          // anyone with a pending invitation, whose invitation's role wins.
+          defaultRole: "member",
+        },
+        // Provider registration is off (see DISABLED_AUTH_PATHS); this is the
+        // plugin's own switch for the same thing, kept as a second lock.
+        providersLimit: 0,
+        // Not set, on purpose: trustEmailVerified (deprecated, and a takeover
+        // risk) and domainVerification (needs a DNS record on the company's
+        // domain; turn it on for real customers, who own theirs).
+      }),
     ],
   });
 
@@ -180,6 +222,14 @@ export type Auth = ReturnType<typeof createAuth>;
 /** True for http://localhost and http://127.0.0.1 (any port). */
 function isLoopback(url: URL): boolean {
   return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+}
+
+/**
+ * True when Better Auth is creating a user inside an SSO callback: the OIDC
+ * callback (/sso/callback/...) or the SAML one (/sso/saml2/sp/acs/...).
+ */
+export function isSsoSignIn(path: string | undefined): boolean {
+  return path?.startsWith("/sso/") ?? false;
 }
 
 /** The organization plugin keeps the selected company on the session. */

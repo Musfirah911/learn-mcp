@@ -14,6 +14,8 @@
     "./neon-migrate-all.ts",
     "./tenants.ts",
     "./tenant-databases.ts",
+    "./sso-link.ts",
+    "./sso-provider-row.ts",
     "../db/**/*.ts",
     "../test/global/**/*.ts",
     "../test/provided-context.d.ts"

@@ -32,6 +32,7 @@ export function renderPage(path: PagePath): Response {
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f2328; }
   h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
   label { display: block; margin-top: .8rem; }
   input, select { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
   button { margin-top: 1rem; padding: .55rem 1rem; font: inherit; cursor: pointer; }
@@ -93,8 +94,32 @@ const PAGES: Record<PagePath, { title: string; html: string; script: string }> =
   <label>Password <input id="password" type="password" required minlength="8" autocomplete="current-password"></label>
   <button type="submit" id="sign-in">Sign in</button>
   <button type="button" id="sign-up">Create account</button>
+</form>
+<h2>Or sign in with your company</h2>
+<p class="muted">If your company signs in to Stockroom with its own accounts, enter your work email and you'll go to your company's sign-in page.</p>
+<form id="sso-form">
+  <label>Work email <input id="sso-email" type="email" required autocomplete="email"></label>
+  <button type="submit">Continue with company sign-in</button>
 </form>`,
     script: `
+// The SSO callback sends failures back here with ?error=...
+const ssoError = new URLSearchParams(location.search).get("error");
+if (ssoError) showError("Company sign-in didn't finish (" + ssoError + "). Start connecting again from your AI app.");
+
+// oauth_query (added by post) carries the AI app's authorization through the
+// company's identity provider and back, so the flow resumes after it.
+document.getElementById("sso-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    follow(await post("/sign-in/sso", {
+      email: document.getElementById("sso-email").value,
+      providerType: "oidc",
+      callbackURL: "/sign-in",
+      errorCallbackURL: "/sign-in",
+    }));
+  } catch (e) { showError(e.message === "No provider found for the issuer" ? "Your company doesn't sign in to Stockroom this way. Use your email and password above." : e.message); }
+});
+
 const values = () => ({
   email: document.getElementById("email").value,
   password: document.getElementById("password").value,

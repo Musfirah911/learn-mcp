@@ -132,6 +132,35 @@ Existing tests (`isolation`, `data-matrix`, `query-check`, `roles`) stay. New `t
 - **Settings cache.** KV is eventually consistent: after an update, another Cloudflare location may serve the old settings for up to about a minute. The update clears the key after its commit, so a read in the same location sees the new values at once.
 - **Currency** is a label: changing it doesn't convert stored amounts, and the sales tools still report US dollars.
 
-## 6. Test results
+## 6. Per-company single sign-on (optional prompt 6)
+
+One company's own OIDC identity provider (Okta, Microsoft Entra ID and the like) is linked to its organization with Better Auth's `@better-auth/sso` plugin (`src/auth/auth.ts`). Staff who choose **Or sign in with your company** on `/sign-in` and give their work email go to that provider, and come back as members of that company.
+
+**How it works.**
+
+1. **Linking is an onboarding step done by Stockroom, not by the company.** `npm run sso:link` (`scripts/sso-link.ts`) reads the provider's discovery document, checks its issuer is exactly the one given, and writes one `ssoProvider` row that names the company (`organizationId`) and the company's email domain. It writes nothing unless the named owner is an admin of that company and no other provider claims the domain. The client secret comes from `SSO_CLIENT_SECRET` in `.env`, never the command line. `npm run sso:unlink` removes the row.
+2. **The plugin's registration endpoints are disabled** (`/sso/register`, `update-provider`, `delete-provider` and the domain-verification pair, in `DISABLED_AUTH_PATHS`, plus `providersLimit: 0`). The plugin would let any org admin register one, but here every user is the admin of their own personal company, so that check protects nothing: anyone could register a provider claiming `@bigcustomer.com` and catch that company's staff when they sign in by email.
+3. **Sign-in carries the AI app's request through the provider.** The page posts `/sign-in/sso` with the signed `oauth_query`; Better Auth's OAuth provider keeps it in the SSO state and, when the callback sets the session, resumes the authorization: company picker (if needed), consent, token. The token still carries one `org_id`, and the guard still re-reads membership and role on every `/mcp` request (section 3).
+4. **Membership as member.** On every SSO sign-in the plugin adds the user to the provider's company with `defaultRole: "member"`, **only if they aren't a member yet and have no pending invitation there**. So an existing admin stays admin, an invitation's role wins over the default, and SSO never promotes or demotes anyone. Promotion is still an admin's job.
+5. **No personal company for SSO staff.** The `user.create` hook skips the personal company when the user is created inside an SSO callback (`isSsoSignIn`), so a new hire has exactly one company and goes straight to consent.
+
+**How this differs from step 4's SSO prompt.** Step 4 made SSO an *identity* feature: a company could register its provider and its staff could sign in with company accounts, but nothing required a provider to be tied to a tenant, and every new user still got a personal company, so where a person's data went was decided by whatever company they picked or were invited to. (I skipped that optional prompt in step 4, so this step is the first SSO in my server.) Here the provider is bound to **one organization**, signing in through it **creates the membership** in that company, linking is an operator action rather than self-service, and the result feeds the tenant context: the company still comes only from the token's `org_id` and the membership row, never from which provider someone used.
+
+**Someone in two companies.** SSO decides *who* a person is; membership decides *where* they can work, and the token decides *which one this connection is for*.
+
+- If an Acme SSO user is also invited to Globex (and accepts), they have two memberships. Each time they connect, the company picker (`postLogin` in `src/auth/auth.ts`) asks which one this connection is for, checked against their memberships, and the token speaks for that one company for its whole life. To work in the other, they reconnect and pick it. Their role is per company: member at Acme by SSO, whatever Globex invited them as.
+- Signing in through Acme's provider does **not** give access to Globex's data, and doesn't stop them choosing Globex: the provider only proved their identity. If Globex requires its own SSO, that is a rule we don't enforce yet (see the limits below).
+- A domain can be linked to only one company (the link SQL refuses a second), so sign-in by email never has to guess. The plugin's domain-based auto-join (with `domainVerification`) also skips a domain mapped to more than one company.
+
+**Limits and decisions.**
+
+- **Removal and SSO.** `remove_member` deletes the membership, and the guard refuses the next call. But if the person still works at the company and signs in through its provider again, the plugin adds them back as a member. Real offboarding happens at the company's identity provider (disable the account); `remove_member` alone only works for people who no longer have an account there. Blocking re-provisioning would need a "removed" list checked in the plugin's `resolveUser` hook, which I'll add if a client asks.
+- **Existing password accounts.** A person who already signed up with a password and the same email isn't linked automatically to the SSO identity (we don't set `trustEmailVerified` or trusted providers, since that is how account takeovers happen), so their company sign-in fails with an error on `/sign-in`. They keep using their password, or an operator links the accounts after checking.
+- **No domain verification yet.** With `domainVerification` on, a provider works only after the company proves its domain with a DNS TXT record. Bootcamp test providers use domains we don't own, so it is off; since only the operator can link providers, the risk is a mistake by Stockroom, not an attack. Turn it on for real customers.
+- **"This company signs in only through SSO" is not enforced.** A company's staff could still create password accounts and be invited. Enforcing it would refuse password sign-in for that domain.
+- **The client secret is stored in D1** inside `oidcConfig`, as the plugin itself stores it. D1 holds sign-in data only and is read only by the Worker.
+- **What the tests cover** (`test/sso.test.ts`): registration refused through the API, the link SQL's owner and domain checks, input validation, and that `/sign-in/sso` sends a linked company's staff to their provider with PKCE and the signed OAuth query (and refuses a tampered one). The callback itself (member role, no personal company, the resumed OAuth flow) needs a real provider and is checked by hand.
+
+## 7. Test results
 
 To be filled in after the cross-tenant suite in `test/tenancy/` runs.
