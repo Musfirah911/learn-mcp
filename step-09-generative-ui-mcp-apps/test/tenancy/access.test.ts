@@ -39,6 +39,8 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "remove_member", args: { email: "nobody@example.com" } },
   { name: "search_sales_policy", args: { question: "how much discount can I give?" } },
   { name: "find_products", args: { query: "something to stop pipe leaks" } },
+  { name: "add_policy_document", args: { name: "zz-probe", text: "# Probe\n1. A probe rule." } },
+  { name: "open_order_form", args: {} },
 ];
 
 describe("a removed member", () => {

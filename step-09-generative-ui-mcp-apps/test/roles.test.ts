@@ -14,6 +14,8 @@ const TENANT_TABLES = [
   "public.customers",
   "public.order_items",
   "public.orders",
+  "public.policy_documents", // migration 0010
+  "public.policy_passages", // migration 0010
   "public.products",
   "public.tenants", // the catalog, migration 0008
   "staging.flat_sales",
@@ -32,6 +34,12 @@ const EXPECTED_GRANTS = [
   "public.order_items SELECT",
   "public.orders INSERT",
   "public.orders SELECT",
+  "public.policy_documents DELETE", // add_policy_document replaces a document (migration 0010)
+  "public.policy_documents INSERT",
+  "public.policy_documents SELECT",
+  "public.policy_passages DELETE",
+  "public.policy_passages INSERT",
+  "public.policy_passages SELECT",
   "public.products SELECT",
   "public.tenants SELECT", // read only: rows are written by the owner (migration 0008)
   "staging.flat_sales SELECT",

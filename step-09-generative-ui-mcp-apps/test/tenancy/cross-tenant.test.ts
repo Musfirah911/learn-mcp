@@ -314,9 +314,9 @@ describe("guessed order IDs and cursors", () => {
 // ------------------------------------------------------------ resources and prompts
 
 describe("resource and prompt URIs", () => {
-  // The server has no resources and no prompts (TENANCY.md 4.4), so these
-  // prove the door is shut, not just that it is guarded: a URI naming B's
-  // note, order or company gets the same refusal as a URI naming nothing.
+  // The server has no prompts, and its only resources are the three static
+  // ui:// widgets, which hold no company data. So a URI naming B's note,
+  // order or company gets the same refusal as a URI naming nothing.
   const uris = () => [
     `note://org:${bOrg}:notes:1`,
     `notes://${bOrg}/1`,
@@ -325,7 +325,25 @@ describe("resource and prompt URIs", () => {
     `ui://stockroom/orders?org_id=${bOrg}`,
   ];
 
-  it.each(["resources/list", "resources/templates/list", "prompts/list"])("%s offers A nothing at all", async (method) => {
+  const WIDGET_URIS = [
+    "ui://stockroom/order-form.html",
+    "ui://stockroom/orders-table.html",
+    "ui://stockroom/sales-chart.html",
+  ];
+
+  it("resources/list offers A only the three widgets, and their HTML holds no company data", async () => {
+    const { body } = await postRpc<{ resources: { uri: string }[] }>("resources/list", {}, undefined, a.accessToken);
+    expect(body.result!.resources.map((r) => r.uri).sort()).toEqual(WIDGET_URIS);
+    expect(leaked(body, bSecrets())).toEqual([]);
+    for (const uri of WIDGET_URIS) {
+      const read = await postRpc("resources/read", { uri }, uri, a.accessToken);
+      expect(read.body.error, uri).toBeUndefined();
+      expect(leaked(read.body, bSecrets()), uri).toEqual([]);
+      expect(leaked(read.body, aSecrets()), uri).toEqual([]);
+    }
+  });
+
+  it.each(["resources/templates/list", "prompts/list"])("%s offers A nothing at all", async (method) => {
     const { body } = await postRpc<Record<string, unknown[]>>(method, {}, undefined, a.accessToken);
     expect(leaked(body, bSecrets())).toEqual([]);
     if (body.result) {

@@ -29,11 +29,15 @@ describe("tool list", () => {
       "list_orders",
       "get_sales_summary",
       "create_order",
+      "open_order_form",
       "list_my_companies",
       "get_company_settings",
       "update_company_settings",
       "invite_member",
       "remove_member",
+      "search_sales_policy",
+      "find_products",
+      "add_policy_document",
     ]);
 
     // The writes and their hints; every other tool only reads.
@@ -46,6 +50,8 @@ describe("tool list", () => {
       invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       // Takes away someone's access; removing them again changes nothing more.
       remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      // Replaces a policy document of the same name; the same call twice leaves the same passages.
+      add_policy_document: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     };
 
     for (const tool of tools) {
@@ -56,23 +62,27 @@ describe("tool list", () => {
     }
   });
 
-  it("no longer offers the notes resources or prompt", async () => {
-    // With no resources or prompts registered, the server doesn't serve those
-    // methods at all: JSON-RPC "Method not found". The error code is the
-    // contract, so the HTTP status isn't pinned here.
-    for (const method of ["resources/list", "prompts/list"]) {
-      const { body } = await postRpc(method, {});
-      expect(body.result, method).toBeUndefined();
-      expect(body.error?.code, method).toBe(METHOD_NOT_FOUND);
-    }
+  it("offers exactly the three widget resources and no prompts", async () => {
+    const { resources } = await rpc<{ resources: { uri: string; mimeType?: string }[] }>("resources/list", {});
+    expect(resources.map((r) => r.uri).sort()).toEqual([
+      "ui://stockroom/order-form.html",
+      "ui://stockroom/orders-table.html",
+      "ui://stockroom/sales-chart.html",
+    ]);
+    for (const r of resources) expect(r.mimeType, r.uri).toBe("text/html;profile=mcp-app");
+
+    // No prompts registered: the server doesn't serve the method at all.
+    const { body } = await postRpc("prompts/list", {});
+    expect(body.result).toBeUndefined();
+    expect(body.error?.code).toBe(METHOD_NOT_FOUND);
   });
 
-  it("advertises tools but no resources or prompts in its capabilities", async () => {
+  it("advertises tools and resources, but no prompts, in its capabilities", async () => {
     // server/discover replaces the initialize handshake in 2026-07-28: it is
     // where a client reads what this server offers.
     const { capabilities } = await rpc<{ capabilities: Record<string, unknown> }>("server/discover", {});
     expect(capabilities.tools).toBeDefined();
-    expect(capabilities.resources).toBeUndefined();
+    expect(capabilities.resources).toBeDefined();
     expect(capabilities.prompts).toBeUndefined();
   });
 });
