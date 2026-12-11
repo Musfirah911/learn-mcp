@@ -15,6 +15,7 @@ import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerWidgetResources } from "./widgets/resources";
 
 /**
  * Builds a brand-new MCP server for one request.
@@ -38,6 +39,9 @@ export function createServer(): McpServer {
     name: "learn-mcp-step-09",
     version: "0.1.0",
   });
+
+  // The ui:// widgets that tools point to (MCP Apps).
+  registerWidgetResources(server);
 
   registerListCompanyMembers(server, env);
   registerDescribeSchema(server, env);

@@ -5,6 +5,7 @@ import type {
   ToolAnnotations,
   ToolCallback,
 } from "@modelcontextprotocol/server";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type * as z from "zod";
 import { type TenantContext, requireTenant } from "./context";
 
@@ -27,6 +28,8 @@ export type TenantToolConfig<I extends StrictInput, O extends z.ZodObject> = {
   inputSchema: I;
   outputSchema: O;
   annotations: ToolAnnotations;
+  /** A ui:// widget the host renders with this tool's result (MCP Apps). The text result stays for hosts without it. */
+  ui?: { resourceUri: string };
 };
 
 export type TenantToolHandler<I extends StrictInput> = (
@@ -84,5 +87,11 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   // ToolCallback<I> is a conditional type, and TypeScript can't work it out
   // for a generic I, so this one cast says what is true: the SDK validates the
   // arguments against config.inputSchema (this same I) before calling back.
-  server.registerTool<O, I>(name, config, callback as ToolCallback<I>);
+  const { ui, ...base } = config;
+  if (ui) {
+    // registerAppTool sets _meta.ui.resourceUri and the older "ui/resourceUri" key some hosts still read.
+    registerAppTool(server, name, { ...base, _meta: { ui: { resourceUri: ui.resourceUri } } }, callback as ToolCallback<I>);
+    return;
+  }
+  server.registerTool<O, I>(name, base, callback as ToolCallback<I>);
 }

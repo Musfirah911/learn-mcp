@@ -3,6 +3,7 @@ import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { decodeCursor, listOrders } from "../sales/orders";
+import { ORDERS_TABLE_URI } from "../widgets/resources";
 import { toolError, withStorage } from "./errors";
 import { fromSchema, periodText, toSchema } from "./sales-inputs";
 
@@ -71,13 +72,14 @@ export function registerListOrders(server: McpServer, env: Env): void {
     {
       title: "List orders",
       description:
-        "Lists the user's company's individual orders, newest first, one page at a time, with each order's number, date, customer, " +
+        "Lists the user's company's individual orders, shown to the user as an interactive table with paging in hosts that support it, newest first, one page at a time, with each order's number, date, customer, " +
         "number of lines and total. Filter by a date range, part of a customer's name or email, or part of a product name. " +
         "Every reply also gives how many orders match in all and their total value, so don't page through everything just to count. " +
         "If nextCursor is not null, call again with it (and the same filters) for the next page; only do that if the user wants more. " +
         "For totals by month, product or customer use get_sales_summary; for rankings and other fixed questions use answer_business_question.",
       inputSchema,
       outputSchema,
+      ui: { resourceUri: ORDERS_TABLE_URI },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
