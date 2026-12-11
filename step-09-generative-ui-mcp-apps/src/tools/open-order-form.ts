@@ -24,8 +24,9 @@ export function registerOpenOrderForm(server: McpServer, env: Env): void {
     {
       title: "Open the order form",
       description:
-        "Shows the user an order-entry form (pick a customer, add products and quantities, submit) in hosts that support it. " +
-        "Use it when the user wants to enter an order by hand or hasn't said which customer and products. " +
+        "Shows the user an order-entry FORM (pick a customer, add products and quantities, submit) in hosts that support it. " +
+        "Pick this when the user wants to place, enter, add or record a new order and hasn't named every customer, product and quantity: \"I need to enter an order\", \"new order for a customer\". " +
+        "To look at existing orders use list_orders (a table); for sales totals use get_sales_summary (a chart). " +
         "Opening the form saves nothing: the order is created only when the user submits it. " +
         "If the user has already given the customer, products and quantities, confirm them and call create_order instead.",
       inputSchema: z.strictObject({}),

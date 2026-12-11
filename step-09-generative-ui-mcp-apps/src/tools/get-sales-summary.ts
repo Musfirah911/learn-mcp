@@ -47,10 +47,11 @@ export function registerGetSalesSummary(server: McpServer, env: Env): void {
       title: "Summarize sales",
       description:
         "Totals the user's company's sales (orders, units and revenue in US dollars) grouped by month, product or customer, " +
-        "shown to the user as a bar chart with a table in hosts that support it, " +
+        "shown to the user as a bar CHART with the same numbers in a table (in hosts that support it), " +
         "over an optional date range, plus the period's overall totals. Use it for questions like \"how did sales go each month this quarter\" " +
         "or \"which customers bought the most since March\". " +
-        "To see individual orders use list_orders; for other fixed questions (categories, cities, price changes) use answer_business_question.",
+        "Pick this when the user asks how sales are doing, wants a trend, a comparison or a breakdown: \"chart sales by month\", \"top customers this year\", \"which products sell best\". " +
+        "To see individual orders use list_orders (a table); to enter an order use open_order_form; for other fixed questions (categories, cities, price changes) use answer_business_question.",
       inputSchema,
       outputSchema,
       ui: { resourceUri: SALES_CHART_URI },
