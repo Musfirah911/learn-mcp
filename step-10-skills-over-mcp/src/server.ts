@@ -1,0 +1,70 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerInviteMember } from "./tools/invite-member";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
+import { registerFindProducts } from "./tools/find-products";
+import { registerOpenOrderForm } from "./tools/open-order-form";
+import { registerListOrders } from "./tools/list-orders";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerWidgetResources } from "./widgets/resources";
+
+/**
+ * Builds a brand-new MCP server for one request.
+ *
+ * The handler in index.ts calls this on every request, so no request ever
+ * sees another request's server or state. Tools are registered here, never
+ * at module level.
+ *
+ * The factory gets no `env` argument, so the bindings come from
+ * `cloudflare:workers` and are passed to each tool. They are handles to
+ * Cloudflare services and secrets, not data: business data lives in Neon and
+ * sign-in data in D1.
+ *
+ * The KV notes from steps 2 to 4 are gone. The sales tools accept no SQL:
+ * the model picks a named question or gives values, and every query is fixed
+ * in src/sales/ and runs inside forTenant, scoped to the caller's company.
+ * Five are read-only; create_order is the one write.
+ */
+export function createServer(): McpServer {
+  const server = new McpServer({
+    name: "learn-mcp-step-10",
+    version: "0.1.0",
+  });
+
+  // The ui:// widgets that tools point to (MCP Apps).
+  registerWidgetResources(server);
+
+  registerListCompanyMembers(server, env);
+  registerDescribeSchema(server, env);
+  registerAnswerBusinessQuestion(server, env);
+  registerCompareDesigns(server, env);
+  registerListOrders(server, env);
+  registerGetSalesSummary(server, env);
+  registerCreateOrder(server, env);
+  registerOpenOrderForm(server, env);
+
+  // The company tools: the caller's own memberships, the company's settings
+  // (Neon, cached in KV) and its members (D1, admins only).
+  registerListMyCompanies(server, env);
+  registerGetCompanySettings(server, env);
+  registerUpdateCompanySettings(server, env);
+  registerInviteMember(server, env);
+  registerRemoveMember(server, env);
+
+  // Search by meaning over the company's own policies and product descriptions.
+  registerSearchSalesPolicy(server, env);
+  registerFindProducts(server, env);
+  registerAddPolicyDocument(server, env);
+
+  return server;
+}
