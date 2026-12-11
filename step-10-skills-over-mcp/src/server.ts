@@ -16,6 +16,7 @@ import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { skillsExtension } from "./skills/extension";
 import { registerWidgetResources } from "./widgets/resources";
 
 /**
@@ -65,6 +66,9 @@ export function createServer(): McpServer {
   registerSearchSalesPolicy(server, env);
   registerFindProducts(server, env);
   registerAddPolicyDocument(server, env);
+
+  // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
+  skillsExtension.attach(server);
 
   return server;
 }
