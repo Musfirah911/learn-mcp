@@ -187,7 +187,7 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
         fetchClientMetadataResource,
         // Apply the MCP 2026-07-28 rules: client_name and redirect_uris required.
         metadataProfile: "mcp-2026-07-28",
-        // Fetch documents only from the AI apps we trust (see wrangler.jsonc).
+        // Fetch documents only from the AI apps we trust (see cloudflare.config.ts).
         isMetadataDocumentUrlAllowed: (clientIdUrl) =>
           isAllowedMetadataHost(clientIdUrl, env.CIMD_ALLOWED_HOSTS),
       }),

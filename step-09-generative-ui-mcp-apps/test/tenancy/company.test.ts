@@ -44,7 +44,7 @@ async function browserSession(email: string, password = "test-password-123"): Pr
 }
 
 function authPost(path: string, body: unknown, cookie?: string): Promise<Response> {
-  return exports.default.fetch(
+  return exports.default!.fetch(
     new Request(`${ORIGIN}/api/auth${path}`, {
       method: "POST",
       headers: {
@@ -276,7 +276,7 @@ describe("accepting an invitation on /accept-invitation", () => {
   });
 
   it("serves the page", async () => {
-    const response = await exports.default.fetch(new Request(`${ORIGIN}/accept-invitation?id=${invitationId}`));
+    const response = await exports.default!.fetch(new Request(`${ORIGIN}/accept-invitation?id=${invitationId}`));
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Join a company");
   });

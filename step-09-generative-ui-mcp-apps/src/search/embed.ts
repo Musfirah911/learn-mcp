@@ -1,7 +1,7 @@
 import { BGE_M3_MODEL, TEST_MODEL, checkVectors } from "./vectors.ts";
 import { testEmbed } from "./test-embedder.ts";
 
-// Turns texts into vectors with Workers AI (the AI binding in wrangler.jsonc).
+// Turns texts into vectors with Workers AI (the AI binding in cloudflare.config.ts).
 // No database access here: callers embed first, then open a transaction.
 //
 // The question and the passages MUST be embedded by the same model. Each model

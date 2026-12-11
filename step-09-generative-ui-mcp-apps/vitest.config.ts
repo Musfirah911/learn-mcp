@@ -2,7 +2,7 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 // Runs the tests inside the real Workers runtime (workerd), configured from
-// the same wrangler.jsonc that `wrangler dev` and `wrangler deploy` use.
+// the same cloudflare.config.ts that `cf dev` and `cf deploy` use.
 export default defineConfig(async () => {
   // The HYPERDRIVE binding needs a local connection string, like `npm run dev`.
   // Never your dev or step-09 branch: this is set (overriding anything in your
@@ -10,7 +10,7 @@ export default defineConfig(async () => {
   // this test run's own Neon database, as the connector role.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE =
     "postgresql://not-set:not-set@hyperdrive-set-by-test-setup.invalid:5432/none";
-  // The same for the enterprise database's binding, once wrangler.jsonc has it.
+  // The same for the enterprise database's binding, once cloudflare.config.ts has it.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 =
     "postgresql://not-set:not-set@hyperdrive-set-by-test-setup.invalid:5432/none";
 
@@ -24,7 +24,7 @@ export default defineConfig(async () => {
         // The AI binding would otherwise call Workers AI over the network and need
         // a Cloudflare login. Tests use the deterministic embedder instead.
         remoteBindings: false,
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,

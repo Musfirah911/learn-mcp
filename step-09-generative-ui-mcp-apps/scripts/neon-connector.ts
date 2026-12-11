@@ -7,7 +7,7 @@
 // branch's owner. Run it yourself, once per branch:
 //   - step-09-dev: paste the printed string into .env as
 //     CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE, for `npm run dev`.
-//   - step-09: pass it to `npx wrangler hyperdrive create ... --connection-string=`
+//   - step-09: pass it to `npx cf hyperdrive create ... --connection-string=`
 //     (or `hyperdrive update`), for the deployed Worker.
 // Roles and passwords belong to a Neon branch, so each branch needs its own run.
 // Running it again sets a new password: update wherever the old one was used.
@@ -61,7 +61,7 @@ try {
 
   console.log(`\nNew password set for ${ROLE} on this branch. Its connection string (shown once):\n`);
   console.log(connector.toString());
-  console.log("\nPaste it into .env or `wrangler hyperdrive create/update`, not into a chat.");
+  console.log("\nPaste it into .env or `cf hyperdrive create/update`, not into a chat.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

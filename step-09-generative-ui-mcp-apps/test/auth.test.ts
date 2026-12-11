@@ -10,7 +10,7 @@ const testEnv = env as unknown as Env & { BETTER_AUTH_SECRET: string };
 
 /** A tools/list request to /mcp with whatever Authorization header we choose. */
 function listTools(authorization?: string): Promise<Response> {
-  return exports.default.fetch("http://localhost/mcp", {
+  return exports.default!.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
       Host: "localhost",

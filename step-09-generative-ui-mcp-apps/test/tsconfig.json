@@ -3,10 +3,10 @@
   // and add the types for the plugin's `cloudflare:test` module.
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["../worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"]
+    "types": ["../.cloudflare/types/index.d.ts", "node", "@cloudflare/vitest-plugin/types"]
   },
   // sso-provider-row.ts is pure (no Node imports), so the SSO tests use it too.
-  "include": ["./**/*.ts", "../src/**/*.ts", "../scripts/sso-provider-row.ts", "../worker-configuration.d.ts"],
+  "include": ["./**/*.ts", "../src/**/*.ts", "../scripts/sso-provider-row.ts", "../.cloudflare/types/index.d.ts"],
   // global/ runs in Node, not workerd; scripts/tsconfig.json checks it.
   "exclude": ["./global/**"]
 }

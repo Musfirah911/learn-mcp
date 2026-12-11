@@ -499,7 +499,7 @@ class Jar {
 const ORIGIN = "http://localhost";
 
 async function authPost(jar: Jar, path: string, body: unknown): Promise<Response> {
-  const response = await exports.default.fetch(
+  const response = await exports.default!.fetch(
     new Request(`${ORIGIN}/api/auth${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN, Cookie: jar.header() },
@@ -548,7 +548,7 @@ async function connect(email: string, pick?: string): Promise<Connect> {
     state: "s",
     resource: `${ORIGIN}/mcp`,
   }).toString();
-  response = await exports.default.fetch(new Request(authorize, { headers: { Cookie: jar.header() }, redirect: "manual" }));
+  response = await exports.default!.fetch(new Request(authorize, { headers: { Cookie: jar.header() }, redirect: "manual" }));
   jar.take(response);
   let next = new URL(response.headers.get("Location") ?? "", ORIGIN);
 
@@ -569,7 +569,7 @@ async function connect(email: string, pick?: string): Promise<Connect> {
   const code = new URL(((await response.json()) as { url: string }).url, ORIGIN).searchParams.get("code");
   if (!code) return { refusedAt: "consent", status: 200, detail: "no code" };
 
-  response = await exports.default.fetch(
+  response = await exports.default!.fetch(
     new Request(`${ORIGIN}/api/auth/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

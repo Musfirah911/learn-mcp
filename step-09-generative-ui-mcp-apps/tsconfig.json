@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    // Type-check only: Wrangler bundles the code with esbuild, so tsc never emits files.
+    // Type-check only: Cloudflare's Vite plugin bundles the code, so tsc never emits files.
     "noEmit": true,
     "strict": true,
     "target": "ES2024",
@@ -17,8 +17,8 @@
     // The Workers runtime types and @types/node both declare web globals (URL, crypto, ...).
     // Skip checking declaration files so they don't clash; our own .ts files are still checked strictly.
     "skipLibCheck": true,
-    // Worker runtime types come from `wrangler types`, plus Node's types for the built-in Node APIs.
-    "types": ["./worker-configuration.d.ts", "node"]
+    // Worker runtime types come from `cf workers types`, plus Node's types for the built-in Node APIs.
+    "types": ["./.cloudflare/types/index.d.ts", "node"]
   },
-  "include": ["src/**/*.ts", "worker-configuration.d.ts"]
+  "include": ["src/**/*.ts", ".cloudflare/types/index.d.ts"]
 }

@@ -45,7 +45,7 @@ export async function postRpc<T>(
   accessToken?: string,
 ): Promise<{ status: number; body: { result?: T; error?: RpcError } }> {
   const token = accessToken ?? (await defaultAccessToken());
-  const response = await exports.default.fetch("http://localhost/mcp", {
+  const response = await exports.default!.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,

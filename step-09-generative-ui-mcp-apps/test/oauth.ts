@@ -97,7 +97,7 @@ export async function signInWithOAuth(email: string, password = "test-password-1
 }
 
 function workerFetch(input: string | URL, init?: RequestInit): Promise<Response> {
-  return exports.default.fetch(new Request(input, init));
+  return exports.default!.fetch(new Request(input, init));
 }
 
 function authPost(path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
