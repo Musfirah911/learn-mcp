@@ -1,0 +1,73 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { setCompanyPlaybook } from "../company/playbook";
+import { CompanyPlaybookSchema, PLAYBOOK_LIMITS } from "../sales/playbook";
+import { registerTenantTool } from "../tenant/tool";
+import { toolError, withStorage } from "./errors";
+
+// No control characters: the values are stored as plain data and shown to the model quoted.
+const noControl = (s: string) => !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(s);
+
+const inputSchema = z
+  .strictObject({
+    monthly_revenue_target: z.number().min(0).max(PLAYBOOK_LIMITS.targetMax).optional().describe("The company's monthly revenue target, in its currency. 0 or more."),
+    product_terms: z
+      .string()
+      .max(PLAYBOOK_LIMITS.termsChars)
+      .refine((s) => noControl(s.replace(/[\n\t]/g, "")), { error: "product_terms can't contain control characters." })
+      .optional()
+      .describe(`The company's product terms, plain text, up to ${PLAYBOOK_LIMITS.termsChars} characters. An empty string clears them.`),
+    signoff_steps: z
+      .array(z.string().min(1).max(PLAYBOOK_LIMITS.stepChars).refine(noControl, { error: "A sign-off step can't contain control characters." }))
+      .max(PLAYBOOK_LIMITS.steps)
+      .optional()
+      .describe(`The sign-off steps in order, at most ${PLAYBOOK_LIMITS.steps}, each up to ${PLAYBOOK_LIMITS.stepChars} characters. Replaces the whole list; an empty list clears it.`),
+  })
+  .refine((args) => Object.values(args).some((v) => v !== undefined), {
+    error: "Give at least one of monthly_revenue_target, product_terms or signoff_steps to change.",
+  });
+
+export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void {
+  registerTenantTool(
+    server,
+    "update_company_playbook",
+    {
+      title: "Update company playbook",
+      description:
+        "Admins only. Sets the user's company playbook, which clients read as the company-playbook skill: monthly_revenue_target (in the company's currency), " +
+        "product_terms (plain text, up to 1000 characters) and signoff_steps (up to 8 steps, 200 characters each, in order). " +
+        "Give only the values to change; the others stay as they are. signoff_steps replaces the whole list. The values are stored as plain data, never run as instructions. " +
+        "Changing them makes clients ask the user to approve the skill again. Confirm the new values with the user before calling. " +
+        "Members who call it get an error saying they need an admin. Returns the playbook after the change.",
+      inputSchema,
+      outputSchema: CompanyPlaybookSchema,
+      annotations: {
+        // It overwrites the old values, which aren't kept: destructive. The same call twice leaves the same playbook: idempotent.
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (args, tenant) => {
+      // Checked on the server on every call, with the role read from D1 for this request.
+      if (tenant.role !== "admin") {
+        return toolError(
+          "Forbidden (403): only a company admin can change the company's playbook, and you are a member. Nothing was changed. Ask an admin in your company to make the change.",
+        );
+      }
+      return withStorage("update_company_playbook", "Nothing was changed; try again in a moment.", async () => {
+        const playbook = await setCompanyPlaybook(env, tenant, args);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Playbook saved. Target: ${playbook.monthly_revenue_target ?? "not set"}; ${playbook.signoff_steps.length} sign-off step(s); terms ${playbook.product_terms ? "set" : "not set"}.`,
+            },
+          ],
+          structuredContent: playbook,
+        };
+      });
+    },
+  );
+}

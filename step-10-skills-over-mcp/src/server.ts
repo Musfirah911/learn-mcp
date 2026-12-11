@@ -16,6 +16,7 @@ import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { skillsExtension } from "./skills/extension";
 import { registerWidgetResources } from "./widgets/resources";
 
@@ -59,6 +60,7 @@ export function createServer(): McpServer {
   registerListMyCompanies(server, env);
   registerGetCompanySettings(server, env);
   registerUpdateCompanySettings(server, env);
+  registerUpdateCompanyPlaybook(server, env);
   registerInviteMember(server, env);
   registerRemoveMember(server, env);
 
