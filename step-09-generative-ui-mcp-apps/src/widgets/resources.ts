@@ -1,14 +1,22 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 // Built by `npm run build:widgets` (React, CSS and JS inlined into one file each).
+import orderFormHtml from "../../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../../widgets/dist/orders-table.html?raw";
+import salesChartHtml from "../../widgets/dist/sales-chart.html?raw";
 
 // The widget files are static: they hold no company data, so every company gets the
 // same HTML. Data reaches a widget only through tool results and callServerTool,
 // which both go through /mcp, the guard and row-level security.
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
+export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
+export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
 
-const widgets = [{ name: "Orders table", uri: ORDERS_TABLE_URI, html: ordersTableHtml }];
+const widgets = [
+  { name: "Orders table", uri: ORDERS_TABLE_URI, html: ordersTableHtml },
+  { name: "Sales chart", uri: SALES_CHART_URI, html: salesChartHtml },
+  { name: "Order form", uri: ORDER_FORM_URI, html: orderFormHtml },
+];
 
 export function registerWidgetResources(server: McpServer): void {
   for (const { name, uri, html } of widgets) {

@@ -3,6 +3,7 @@ import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import { SUMMARY_GROUPS, salesSummary } from "../sales/orders";
+import { SALES_CHART_URI } from "../widgets/resources";
 import { rowsAsText } from "../sales/questions";
 import { toolError, withStorage } from "./errors";
 import { fromSchema, periodText, rowSchema, toSchema } from "./sales-inputs";
@@ -46,11 +47,13 @@ export function registerGetSalesSummary(server: McpServer, env: Env): void {
       title: "Summarize sales",
       description:
         "Totals the user's company's sales (orders, units and revenue in US dollars) grouped by month, product or customer, " +
+        "shown to the user as a bar chart with a table in hosts that support it, " +
         "over an optional date range, plus the period's overall totals. Use it for questions like \"how did sales go each month this quarter\" " +
         "or \"which customers bought the most since March\". " +
         "To see individual orders use list_orders; for other fixed questions (categories, cities, price changes) use answer_business_question.",
       inputSchema,
       outputSchema,
+      ui: { resourceUri: SALES_CHART_URI },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

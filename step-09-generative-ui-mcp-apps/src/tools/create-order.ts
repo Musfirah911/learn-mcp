@@ -102,7 +102,8 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
         "The order number (SO-YYYY-NNNN) is assigned automatically. " +
         "This saves a real order and each call creates another one, so confirm the customer, products and quantities with the user first, " +
         "and don't retry after a success. If a name isn't found, nothing is saved: fix the name and call again. " +
-        "To check orders afterwards use list_orders.",
+        "To check orders afterwards use list_orders. " +
+        "The order form from open_order_form calls this same tool when the user submits it.",
       inputSchema,
       outputSchema,
       annotations: {

@@ -10,6 +10,7 @@ import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerFindProducts } from "./tools/find-products";
+import { registerOpenOrderForm } from "./tools/open-order-form";
 import { registerListOrders } from "./tools/list-orders";
 import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
@@ -50,6 +51,7 @@ export function createServer(): McpServer {
   registerListOrders(server, env);
   registerGetSalesSummary(server, env);
   registerCreateOrder(server, env);
+  registerOpenOrderForm(server, env);
 
   // The company tools: the caller's own memberships, the company's settings
   // (Neon, cached in KV) and its members (D1, admins only).

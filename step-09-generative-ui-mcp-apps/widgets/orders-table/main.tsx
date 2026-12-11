@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStockroomApp } from "../shared/useStockroomApp.ts";
 import type { OrderPage } from "../shared/types.ts";
+import "../shared/theme.css";
 import "./styles.css";
 
 // Everything below is rendered as React text nodes, never as HTML, so a customer
