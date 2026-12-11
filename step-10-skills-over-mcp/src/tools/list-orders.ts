@@ -77,7 +77,7 @@ export function registerListOrders(server: McpServer, env: Env): void {
         "Every reply also gives how many orders match in all and their total value, so don't page through everything just to count. " +
         "If nextCursor is not null, call again with it (and the same filters) for the next page; only do that if the user wants more. " +
         "Pick this when the user wants to SEE or look up orders: \"show me recent orders\", \"orders from Al-Noor\", \"what did we sell last week\". " +
-        "For totals by month, product or customer (a chart) use get_sales_summary; to enter a new order use open_order_form; for rankings and other fixed questions use answer_business_question.",
+        "For totals by month, product or customer use get_sales_summary; for rankings and other fixed questions use answer_business_question.",
       inputSchema,
       outputSchema,
       ui: { resourceUri: ORDERS_TABLE_URI },

@@ -20,7 +20,7 @@ export function registerGetCompanySettings(server: McpServer, env: Env): void {
       description:
         "Shows the user's company settings: the currency it reports in, the month its fiscal year starts, and its sales threshold " +
         "(an order total at or above which a sale counts as large). Any member can read them. " +
-        "Use it before answering a question that depends on the fiscal year or what counts as a large sale. " +
+        "Use it when an answer depends on the fiscal year or what counts as a large sale." +
         `Months are numbers, 1 = ${MONTHS[0]}.`,
       inputSchema,
       outputSchema,

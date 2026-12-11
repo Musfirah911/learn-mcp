@@ -10,6 +10,7 @@ import { describeTables } from "../src/sales/schema";
 import { nearestPassages, nearestProducts, replacePolicyDocument } from "../src/search/queries";
 import { testEmbed } from "../src/search/test-embedder";
 import { TEST_MODEL, toVectorLiteral } from "../src/search/vectors";
+import { readPlaybook, upsertPlaybook } from "../src/sales/playbook";
 import { readSettings, updateSettings } from "../src/sales/settings";
 import { asConnector, withOwnerDb } from "./db";
 import { ALICE_CUSTOMER, ALICE_MARKER, ALICE_PRODUCT, plantCompanies, showsAlice } from "./tenants";
@@ -154,6 +155,46 @@ describe("every business query filters by org_id itself", () => {
         expect(updated).toMatchObject({ currency: "PKR", sales_threshold: 123.45 });
         const { rows } = await db.query<{ org_id: string }>(
           `SELECT org_id FROM public.company_settings WHERE org_id = ANY($1) AND currency = 'PKR'`,
+          [[aliceOrg, bobOrg]],
+        );
+        expect(rows.map((r) => r.org_id)).toEqual([bobOrg]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+  });
+
+  it("readPlaybook and upsertPlaybook (the company-playbook skill)", async () => {
+    // Plant one playbook each, Alice's marked, as the owner with the company set.
+    await withOwnerDb(async (db) => {
+      for (const [org, mark] of [[aliceOrg, `${ALICE_MARKER} `], [bobOrg, ""]] as const) {
+        await db.query("BEGIN");
+        await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [org]);
+        await db.query(
+          `INSERT INTO public.company_playbook (org_id, monthly_revenue_target, product_terms, signoff_steps, updated_by)
+           VALUES ($1, 5000, $2, ARRAY['Finance signs off'], 'query-check')`,
+          [org, `${mark}Net 30`],
+        );
+        await db.query("COMMIT");
+      }
+    });
+    // updated_at is the planting time and differs per row, so compare the values that matter.
+    const values = async (db: Db, org: string) => {
+      const p = await readPlaybook(db, org);
+      return p && { target: p.monthly_revenue_target, terms: p.product_terms, steps: p.signoff_steps };
+    };
+    await expectFiltersByOrg("readPlaybook", values);
+    // A positive control: it finds Bob's own row, or the comparison proves nothing.
+    expect(await asConnector(bobOrg, (db) => values(db, bobOrg))).toEqual({ target: 5000, terms: "Net 30", steps: ["Finance signs off"] });
+
+    // The upsert, with row-level security out of the way: only Bob's row changes.
+    await withOwnerDb(async (db) => {
+      await db.query("BEGIN");
+      try {
+        const saved = await upsertPlaybook(db, bobOrg, "query-check", { monthly_revenue_target: 9999 });
+        expect(saved).toMatchObject({ monthly_revenue_target: 9999, product_terms: "Net 30" });
+        const { rows } = await db.query<{ org_id: string }>(
+          `SELECT org_id FROM public.company_playbook WHERE org_id = ANY($1) AND monthly_revenue_target = 9999`,
           [[aliceOrg, bobOrg]],
         );
         expect(rows.map((r) => r.org_id)).toEqual([bobOrg]);

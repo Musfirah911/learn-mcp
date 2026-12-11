@@ -70,6 +70,11 @@ test/skills.test.ts (+ cases in test/tenancy/cross-tenant.test.ts)
 ### Tools vs skill (prompt 6)
 Cross-tool procedures move into the shared skill. Per-call rules stay in each tool description (limits, units, confirming before writes, what the tool returns), so clients without skills still work.
 
+Done: the follow-up chains left the descriptions of `get_company_settings` ("before answering"), `list_orders`, `get_sales_summary`, `open_order_form` and `create_order`. The skill now holds the order (settings first, because the threshold decides step 5), the read-only rule for a review and the "use the reply's count, don't page" rule. One-line "use X instead" routing stays in the descriptions, because a client without the skill still needs it to pick a tool.
+
+### Table `company_playbook` (migration 0012)
+One row per company, `org_id` the key. Columns: `monthly_revenue_target numeric(14,2)`, `product_terms text` (≤ 1000), `signoff_steps text[]` (≤ 8), `updated_at`, `updated_by`. RLS enabled and forced, `tenant_isolation` policy with `USING` and `WITH CHECK`. The connector has `SELECT`, `INSERT` and column-level `UPDATE`, with no `DELETE` and no `TRUNCATE`. Rows are written only by `update_company_playbook`. `test/query-check.test.ts` checks that `readPlaybook` and `upsertPlaybook` filter by `org_id` themselves.
+
 ## Tests (Vitest in the Workers runtime, existing helpers `postRpc`, `callToolAs`, `signInWithOAuth`, `plantCompanies`)
 - `skills/list` as A shows `monthly-sales-review` and A's playbook. Its rendered content contains A's marker and never B's. The same holds the other way for B, with a positive control.
 - `skills/get` and `resources/read` of the playbook URI as B return only B's data. A guessed `skill://…` URI returns `-32602`.
