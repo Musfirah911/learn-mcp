@@ -1,0 +1,60 @@
+import * as z from "zod";
+import type { TenantContext } from "./context";
+
+/**
+ * Names that carry the company, so two companies can never share an entry.
+ *
+ * Every KV key, Durable Object name, queue message, Workflow run, task and
+ * event is built here from the verified tenant context, never from tool
+ * input and never by hand (book lesson 18.12).
+ */
+
+const MAX_PART = 128;
+
+/**
+ * A KV key for the caller's company: org:<orgId>:<part>:<part>...
+ *
+ * Each part must be non-empty and free of ":", so a part can't be crafted to
+ * step outside the company's prefix (a part of "x:org:other" would otherwise
+ * produce a key that reads like another company's).
+ */
+export function tenantKey(ctx: TenantContext, ...parts: string[]): string {
+  if (parts.length === 0) {
+    throw new Error("tenantKey needs at least one part after the company, such as tenantKey(ctx, \"settings\").");
+  }
+  for (const part of parts) {
+    if (part.length === 0 || part.length > MAX_PART || part.includes(":")) {
+      throw new Error(`A tenantKey part must be 1 to ${MAX_PART} characters with no ":".`);
+    }
+  }
+  return ["org", ctx.orgId, ...parts].join(":");
+}
+
+/**
+ * A Durable Object name. "user" (the default) is per person in the company,
+ * for drafts and personal rate limits; "company" is one object for the whole
+ * company, for company-wide quotas.
+ */
+export function tenantObjectName(ctx: TenantContext, scope: "user" | "company" = "user"): string {
+  return scope === "user" ? `org:${ctx.orgId}:user:${ctx.userId}` : `org:${ctx.orgId}`;
+}
+
+/**
+ * What every queue message, Workflow run, task and event carries, so the
+ * code that handles it later knows which company and person it acts for.
+ * The handler parses it with this schema and re-checks the person's current
+ * membership and role before doing anything that matters: they may have been
+ * removed since the work started.
+ */
+export const TenantEnvelopeSchema = z.strictObject({
+  orgId: z.string().min(1),
+  userId: z.string().min(1),
+  requestId: z.uuid(),
+});
+
+export type TenantEnvelope = z.infer<typeof TenantEnvelopeSchema>;
+
+/** The envelope for work started by this request. */
+export function tenantEnvelope(ctx: TenantContext): TenantEnvelope {
+  return { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId };
+}
