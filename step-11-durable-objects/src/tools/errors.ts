@@ -51,3 +51,15 @@ export async function withStorage<T>(
     return storageError(tool, error, nextStep);
   }
 }
+
+/**
+ * True when a thrown database error proves the transaction was rolled back, so
+ * nothing was saved: Postgres itself answered with a data error (class 22), an
+ * integrity error (23), a syntax or access error (42), or a rollback (a
+ * serialization failure or deadlock). Anything else, such as a dropped
+ * connection or a timeout, is ambiguous: the commit may have happened and only
+ * the reply been lost.
+ */
+export function nothingSaved(error: unknown): boolean {
+  return /^(22|23|42)[0-9A-Z]{3}$|^(40001|40P01)$/.test(errorCode(error));
+}

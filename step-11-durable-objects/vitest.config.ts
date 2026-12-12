@@ -34,6 +34,9 @@ export default defineConfig(async () => {
             BETTER_AUTH_URL: "http://localhost",
             // Selects the deterministic test embedder in src/search/embed.ts.
             EMBEDDINGS: "test",
+            // The real limit is 20 a minute. The suite makes many writes as one user, so it runs
+            // with a high one; test/rate-limit.test.ts checks the real behaviour with its own value.
+            WRITE_RATE_LIMIT: "1000",
           },
         },
       }),

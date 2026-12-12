@@ -6,7 +6,7 @@ import { userState } from "../state/stub";
 import { MAX_DRAFT_ITEMS, RETRY_WINDOW_MS, type Draft } from "../state/user-state";
 import { registerTenantTool } from "../tenant/tool";
 import { createdOrderSchema, customerSchema, describeCreated, itemSchema, notFound, todayUtc } from "./create-order";
-import { storageError, toolError } from "./errors";
+import { storageError, nothingSaved, toolError } from "./errors";
 
 // The draft order: built over several calls, kept in the caller's own
 // UserState Durable Object (src/state/), sent to Neon only by submit_draft.
@@ -209,6 +209,12 @@ export function registerDraftTools(server: McpServer, env: Env): void {
           structuredContent: { order_no: outcome.order.order_no, order_id: outcome.orderId, already_submitted: false, order: outcome.order },
         };
       } catch (error) {
+        // Postgres rejected the order before commit: nothing was saved, so the
+        // draft goes back to editable and can be sent again.
+        if (nothingSaved(error)) {
+          await state.abortSubmit(draft.draftId);
+          return storageError("submit_draft", error, "Nothing was saved and the draft is unchanged; fix it with add_to_draft or try again in a moment.");
+        }
         // The database failed, and we can't tell whether the commit happened
         // before the failure. So the draft stays marked "submitting" instead of
         // being released: a retry is told to check list_orders rather than

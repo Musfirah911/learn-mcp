@@ -17,6 +17,11 @@ export type AddItemResult =
   | { ok: true; draft: Draft }
   | { ok: false; reason: "too_many_items" | "quantity_too_large" | "submitting"; draft: Draft | null };
 
+export type RateCheck = { ok: true } | { ok: false; retryAfterSeconds: number };
+
+/** The rolling window the write limit is counted over. */
+export const RATE_WINDOW_MS = 60_000;
+
 export type SubmittedOrder = { orderNo: string; orderId: string; at: number };
 
 /** What submit_draft should do next. See beginSubmit. */
@@ -59,6 +64,8 @@ export class UserState extends DurableObject<Env> {
           quantity INTEGER NOT NULL,
           position INTEGER NOT NULL
         );
+        -- One row per write call in the last minute: a rolling window, so the limit is exact.
+        CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
         -- One row per submitted draft: the retry guard that replaces a Neon column.
         CREATE TABLE IF NOT EXISTS submissions (
           draft_id TEXT PRIMARY KEY,
@@ -68,6 +75,26 @@ export class UserState extends DurableObject<Env> {
           at INTEGER NOT NULL
         );
       `);
+    });
+  }
+
+  /**
+   * Counts one write call and says whether it may go ahead: at most `limit`
+   * calls in any rolling minute. Calls to one object run one at a time, so two
+   * simultaneous calls can never both take the last slot. A refused call isn't
+   * counted, so waiting out retryAfterSeconds always works.
+   */
+  checkRate(limit: number): RateCheck {
+    return this.ctx.storage.transactionSync((): RateCheck => {
+      const sql = this.ctx.storage.sql;
+      const now = Date.now();
+      sql.exec("DELETE FROM write_calls WHERE at <= ?", now - RATE_WINDOW_MS);
+      const recent = sql.exec<{ n: number; oldest: number | null }>("SELECT count(*) AS n, min(at) AS oldest FROM write_calls").one();
+      if (recent.n >= limit) {
+        return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(((recent.oldest ?? now) + RATE_WINDOW_MS - now) / 1000)) };
+      }
+      sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
+      return { ok: true };
     });
   }
 

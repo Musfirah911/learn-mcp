@@ -14,6 +14,8 @@ export default defineConfig({
 		},
 		env: {
 			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-11.mirealliora.workers.dev"),
+			// Write calls (every tool that is not read-only) allowed per user per minute.
+			WRITE_RATE_LIMIT: bindings.text("20"),
 			CIMD_ALLOWED_HOSTS: bindings.text("claude.ai,claude.com,chatgpt.com,openai.com"),
 			AUTH_DB: bindings.d1({
 				name: "learn-mcp-step-11-auth",

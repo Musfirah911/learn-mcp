@@ -7,6 +7,8 @@ import type {
 } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type * as z from "zod";
+import { env } from "cloudflare:workers";
+import { rateLimitError } from "../tools/rate-limit";
 import { type TenantContext, requireTenant } from "./context";
 
 /**
@@ -65,6 +67,15 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
     const started = Date.now();
     let outcome: "ok" | "error" | "exception" = "exception";
     try {
+      // Every tool that isn't read-only is a write tool, and writes are counted
+      // per user. Doing it here means a new write tool can't forget it.
+      if (config.annotations.readOnlyHint === false) {
+        const limited = await rateLimitError(env, tenant);
+        if (limited) {
+          outcome = "error";
+          return limited;
+        }
+      }
       const result = await handler(args, tenant, ctx);
       outcome = result.isError ? "error" : "ok";
       return result;

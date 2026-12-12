@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { copyDemoCompany } from "../db/seed";
 import { asConnector, withOwnerDb } from "./db";
+import { nothingSaved } from "../src/tools/errors";
 import { userState } from "../src/state/stub";
 import { TenantContextSchema } from "../src/tenant/context";
 import { callToolAs, orgIdOf } from "./helpers";
@@ -133,4 +134,29 @@ describe("submit_draft is idempotent", () => {
     const loser = results.find((r) => r.isError || r.structuredContent?.already_submitted)!;
     expect(loser.isError ? loser.content[0]!.text : "already submitted").toMatch(/being submitted|already submitted/i);
   }, 60_000);
+});
+
+describe("submit_draft releases the draft only when nothing was saved", () => {
+  it("tells a rolled-back database error from an ambiguous one", () => {
+    for (const code of ["22021", "23514", "42P01", "40001", "40P01"]) expect(nothingSaved({ code }), code).toBe(true);
+    // A dropped connection or a timeout: the commit may have happened.
+    for (const code of ["ECONNRESET", "ETIMEDOUT", "08006", "57P01", "53300"]) expect(nothingSaved({ code }), code).toBe(false);
+    expect(nothingSaved(new Error("boom"))).toBe(false);
+  });
+
+  it("puts the draft back to editable after Postgres rejects the order", async () => {
+    const before = await orderCount();
+    // A NUL byte passes the tool's checks but Postgres refuses it in text (22021), after the transaction began.
+    await add(user, { customer: AL_NOOR, product: "Bad\u0000Product", quantity: 1 });
+    const first = await submit(user);
+    expect(errorText(first)).toMatch(/Nothing was saved/);
+    expect(await orderCount()).toBe(before);
+
+    // Not stuck: the draft is intact, can be edited, and a retry is judged afresh, not "in progress" or "may exist".
+    expect((await view(user)).structuredContent).toMatchObject({ has_draft: true, item_count: 1 });
+    expect((await add(user, { product: "Jigsaw 650W", quantity: 1 })).isError).toBeFalsy();
+    expect(errorText(await submit(user))).toMatch(/Nothing was saved/);
+    expect(await orderCount()).toBe(before);
+    await call(user, "clear_draft");
+  });
 });
