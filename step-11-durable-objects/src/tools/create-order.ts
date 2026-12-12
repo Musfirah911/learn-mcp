@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { type CreateOrderOutcome, createOrder } from "../sales/create-order";
+import { type CreatedOrder, type CreateOrderOutcome, createOrder } from "../sales/create-order";
 import { toolError, withStorage } from "./errors";
 
 export const MAX_ITEMS = 20;
@@ -12,7 +12,7 @@ export const MAX_QUANTITY = 10_000;
 // refused, not silently dropped, so the model learns it can't set them. Every
 // limit has its own message, because a failed check reaches the model as this
 // text and should say what to fix.
-const itemSchema = z.strictObject({
+export const itemSchema = z.strictObject({
   product: z
     .string()
     .trim()
@@ -27,13 +27,15 @@ const itemSchema = z.strictObject({
     .describe(`How many units, 1 to ${MAX_QUANTITY}.`),
 });
 
+export const customerSchema = z
+  .string()
+  .trim()
+  .min(1, { error: "Give the customer's email or exact name." })
+  .max(200, { error: "customer is at most 200 characters." })
+  .describe("The customer's email (preferred, always unique) or their exact name, as listed by list_orders or get_sales_summary.");
+
 const inputSchema = z.strictObject({
-  customer: z
-    .string()
-    .trim()
-    .min(1, { error: "Give the customer's email or exact name." })
-    .max(200, { error: "customer is at most 200 characters." })
-    .describe("The customer's email (preferred, always unique) or their exact name, as listed by list_orders or get_sales_summary."),
+  customer: customerSchema,
   items: z
     .array(itemSchema)
     .min(1, { error: "An order needs at least one item." })
@@ -63,14 +65,14 @@ const outputSchema = z.object({
 });
 
 /** Today in UTC as YYYY-MM-DD: the Worker's clock, not the model's idea of the date. */
-const todayUtc = () => new Date().toISOString().slice(0, 10);
+export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
 /**
  * The one wording for a customer or product that isn't found. It is the same
  * whether the name doesn't exist or belongs to another company: row-level
  * security hides other companies' rows, so the server itself can't tell.
  */
-function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): string {
+export function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): string {
   switch (outcome.reason) {
     case "customer_not_found":
       return (
@@ -89,6 +91,17 @@ function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): string {
       );
   }
 }
+
+/** The text summary of a saved order, shared with submit_draft. */
+export function describeCreated(order: CreatedOrder): string {
+  return [
+    `Created ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total.toFixed(2)} USD:`,
+    ...order.lines.map((l) => `- ${l.product}: ${l.quantity} x ${l.unit_price.toFixed(2)} = ${l.line_total.toFixed(2)} USD`),
+  ].join("\n");
+}
+
+/** The structured shape of a saved order (create_order and submit_draft). */
+export const createdOrderSchema = outputSchema;
 
 export function registerCreateOrder(server: McpServer, env: Env): void {
   registerTenantTool(
@@ -145,15 +158,8 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
         if (!outcome.ok) return toolError(notFound(outcome));
 
         const { order } = outcome;
-        const text = [
-          `Created ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total.toFixed(2)} USD:`,
-          ...order.lines.map(
-            (l) => `- ${l.product}: ${l.quantity} x ${l.unit_price.toFixed(2)} = ${l.line_total.toFixed(2)} USD`,
-          ),
-        ].join("\n");
-
         return {
-          content: [{ type: "text" as const, text }],
+          content: [{ type: "text" as const, text: describeCreated(order) }],
           structuredContent: order,
         };
       });

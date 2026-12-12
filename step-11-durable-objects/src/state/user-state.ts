@@ -15,7 +15,22 @@ export type Draft = {
 
 export type AddItemResult =
   | { ok: true; draft: Draft }
-  | { ok: false; reason: "too_many_items" | "quantity_too_large"; draft: Draft | null };
+  | { ok: false; reason: "too_many_items" | "quantity_too_large" | "submitting"; draft: Draft | null };
+
+export type SubmittedOrder = { orderNo: string; orderId: string; at: number };
+
+/** What submit_draft should do next. See beginSubmit. */
+export type BeginSubmit =
+  | { state: "started"; draft: Draft & { customer: string } }
+  | { state: "no_draft"; last: SubmittedOrder | null }
+  | { state: "no_customer"; draft: Draft }
+  | { state: "in_progress" }
+  | { state: "uncertain" };
+
+/** A submit that started less than this long ago may still be running. */
+const IN_PROGRESS_MS = 2 * 60_000;
+/** A repeated submit within this long of a finished one gets the same order back. */
+export const RETRY_WINDOW_MS = 10 * 60_000;
 
 /**
  * One object per signed-in user, named org:<orgId>:user:<userId> (see
@@ -44,6 +59,14 @@ export class UserState extends DurableObject<Env> {
           quantity INTEGER NOT NULL,
           position INTEGER NOT NULL
         );
+        -- One row per submitted draft: the retry guard that replaces a Neon column.
+        CREATE TABLE IF NOT EXISTS submissions (
+          draft_id TEXT PRIMARY KEY,
+          status TEXT NOT NULL CHECK (status IN ('submitting', 'done')),
+          order_no TEXT,
+          order_id TEXT,
+          at INTEGER NOT NULL
+        );
       `);
     });
   }
@@ -66,6 +89,9 @@ export class UserState extends DurableObject<Env> {
       const sql = this.ctx.storage.sql;
       const now = Date.now();
       const existing = this.getDraft();
+      if (existing && this.submissionOf(existing.draftId)?.status === "submitting") {
+        return { ok: false, reason: "submitting", draft: existing } as const;
+      }
       const key = input.product.toLowerCase();
       const current = sql
         .exec<{ quantity: number }>("SELECT quantity FROM draft_items WHERE product_key = ?", key)
@@ -108,13 +134,87 @@ export class UserState extends DurableObject<Env> {
     });
   }
 
-  /** Empties the draft. Returns whether there was one. */
-  clearDraft(): boolean {
+  /**
+   * Empties the draft. A submit that started under two minutes ago may still be
+   * writing the order, so that blocks a clear; an older one is the stuck case
+   * (see beginSubmit), and clearing is how the user abandons it.
+   */
+  clearDraft(): "cleared" | "none" | "in_progress" {
     return this.ctx.storage.transactionSync(() => {
-      const had = this.getDraft() !== null;
-      this.ctx.storage.sql.exec("DELETE FROM draft_items");
-      this.ctx.storage.sql.exec("DELETE FROM draft");
-      return had;
+      const draft = this.getDraft();
+      if (!draft) return "none";
+      const sub = this.submissionOf(draft.draftId);
+      if (sub?.status === "submitting" && Date.now() - sub.at < IN_PROGRESS_MS) return "in_progress";
+      this.dropDraft(draft.draftId);
+      return "cleared";
     });
+  }
+
+  /**
+   * Step one of an idempotent submit. In one uninterrupted call it checks the
+   * draft and, if it may be sent, marks it "submitting" before the caller
+   * awaits Neon, so a second submit at the same moment is turned away.
+   *
+   * Remaining gap: if the Worker dies after Neon commits but before
+   * completeSubmit, the draft stays "submitting" and a retry gets "uncertain":
+   * the order may exist, so the user checks list_orders instead of risking a
+   * double. Exactly-once would need a draft id column in Neon.
+   */
+  beginSubmit(): BeginSubmit {
+    return this.ctx.storage.transactionSync((): BeginSubmit => {
+      const draft = this.getDraft();
+      if (!draft) {
+        const last = this.ctx.storage.sql
+          .exec<{ order_no: string; order_id: string; at: number }>(
+            "SELECT order_no, order_id, at FROM submissions WHERE status = 'done' ORDER BY at DESC LIMIT 1",
+          )
+          .toArray()[0];
+        return { state: "no_draft", last: last ? { orderNo: last.order_no, orderId: last.order_id, at: last.at } : null };
+      }
+      const sub = this.submissionOf(draft.draftId);
+      if (sub?.status === "submitting") {
+        return Date.now() - sub.at < IN_PROGRESS_MS ? { state: "in_progress" } : { state: "uncertain" };
+      }
+      if (!draft.customer) return { state: "no_customer", draft };
+      this.ctx.storage.sql.exec(
+        "INSERT INTO submissions (draft_id, status, at) VALUES (?, 'submitting', ?)",
+        draft.draftId,
+        Date.now(),
+      );
+      return { state: "started", draft: { ...draft, customer: draft.customer } };
+    });
+  }
+
+  /** Step two: the order is saved. Records its ids and empties the draft. */
+  completeSubmit(draftId: string, orderNo: string, orderId: string): void {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "UPDATE submissions SET status = 'done', order_no = ?, order_id = ?, at = ? WHERE draft_id = ?",
+        orderNo,
+        orderId,
+        Date.now(),
+        draftId,
+      );
+      this.dropDraft(draftId, false);
+    });
+  }
+
+  /** Nothing was saved (a name wasn't found, the database was down): the draft can be edited and sent again. */
+  abortSubmit(draftId: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM submissions WHERE draft_id = ? AND status = 'submitting'", draftId);
+  }
+
+  private submissionOf(draftId: string) {
+    return this.ctx.storage.sql
+      .exec<{ status: "submitting" | "done"; at: number }>("SELECT status, at FROM submissions WHERE draft_id = ?", draftId)
+      .toArray()[0];
+  }
+
+  /** Removes the draft; the submission row goes too unless it is the record of a finished order. */
+  private dropDraft(draftId: string, dropSubmission = true): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM draft_items");
+    sql.exec("DELETE FROM draft");
+    if (dropSubmission) sql.exec("DELETE FROM submissions WHERE draft_id = ? AND status = 'submitting'", draftId);
   }
 }

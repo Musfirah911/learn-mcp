@@ -41,7 +41,7 @@ export type CreatedOrder = {
 
 /** Either the saved order, or why nothing was saved, for a recoverable error. */
 export type CreateOrderOutcome =
-  | { ok: true; order: CreatedOrder }
+  | { ok: true; order: CreatedOrder; orderId: string }
   | { ok: false; reason: "customer_not_found"; customer: string }
   | { ok: false; reason: "customer_ambiguous"; customer: string; emails: string[] }
   | { ok: false; reason: "products_not_found"; products: string[] };
@@ -158,6 +158,8 @@ export async function createOrder(db: Db, orgId: string, order: NewOrder): Promi
 
   return {
     ok: true,
+    // The database id, kept next to the order number by submit_draft so a retry can show it.
+    orderId,
     order: {
       order_no: orderNo,
       order_date: order.orderDate,

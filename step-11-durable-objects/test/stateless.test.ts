@@ -30,6 +30,10 @@ describe("tool list", () => {
       "get_sales_summary",
       "create_order",
       "open_order_form",
+      "add_to_draft",
+      "view_draft",
+      "clear_draft",
+      "submit_draft",
       "list_my_companies",
       "get_company_settings",
       "update_company_settings",
@@ -45,6 +49,12 @@ describe("tool list", () => {
     const writes: Record<string, NonNullable<ListedTool["annotations"]>> = {
       // Adds an order, never changes or deletes one; twice makes two orders.
       create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Changes only the caller's draft; adding twice adds twice.
+      add_to_draft: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Discards the draft for good; clearing again changes nothing more.
+      clear_draft: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      // Adds an order, but the same draft never makes a second one.
+      submit_draft: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       // Overwrites the old values; the same call twice leaves the same settings.
       update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Adds a pending invitation; a repeat returns the same one.
