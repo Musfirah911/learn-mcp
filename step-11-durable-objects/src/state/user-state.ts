@@ -34,6 +34,11 @@ export type BeginSubmit =
 
 /** A submit that started less than this long ago may still be running. */
 const IN_PROGRESS_MS = 2 * 60_000;
+/** A draft nobody has touched for this long is thrown away by the alarm. */
+export const DRAFT_TTL_MS = 24 * 60 * 60_000;
+/** How long the record of a finished submit is kept, so a late retry still finds its order. */
+export const SUBMISSION_TTL_MS = 7 * 24 * 60 * 60_000;
+
 /** A repeated submit within this long of a finished one gets the same order back. */
 export const RETRY_WINDOW_MS = 10 * 60_000;
 
@@ -111,8 +116,8 @@ export class UserState extends DurableObject<Env> {
   }
 
   /** Adds a product (quantities add up if it is already there). The first call starts a new draft. */
-  addItem(input: { product: string; quantity: number; customer?: string }): AddItemResult {
-    return this.ctx.storage.transactionSync(() => {
+  async addItem(input: { product: string; quantity: number; customer?: string }): Promise<AddItemResult> {
+    const result = this.ctx.storage.transactionSync((): AddItemResult => {
       const sql = this.ctx.storage.sql;
       const now = Date.now();
       const existing = this.getDraft();
@@ -159,6 +164,9 @@ export class UserState extends DurableObject<Env> {
       }
       return { ok: true, draft: this.getDraft()! } as const;
     });
+    // Every change pushes the draft's expiry a day out.
+    if (result.ok) await this.scheduleAlarm();
+    return result;
   }
 
   /**
@@ -166,8 +174,8 @@ export class UserState extends DurableObject<Env> {
    * writing the order, so that blocks a clear; an older one is the stuck case
    * (see beginSubmit), and clearing is how the user abandons it.
    */
-  clearDraft(): "cleared" | "none" | "in_progress" {
-    return this.ctx.storage.transactionSync(() => {
+  async clearDraft(): Promise<"cleared" | "none" | "in_progress"> {
+    const outcome = this.ctx.storage.transactionSync((): "cleared" | "none" | "in_progress" => {
       const draft = this.getDraft();
       if (!draft) return "none";
       const sub = this.submissionOf(draft.draftId);
@@ -175,6 +183,8 @@ export class UserState extends DurableObject<Env> {
       this.dropDraft(draft.draftId);
       return "cleared";
     });
+    await this.scheduleAlarm();
+    return outcome;
   }
 
   /**
@@ -213,7 +223,7 @@ export class UserState extends DurableObject<Env> {
   }
 
   /** Step two: the order is saved. Records its ids and empties the draft. */
-  completeSubmit(draftId: string, orderNo: string, orderId: string): void {
+  async completeSubmit(draftId: string, orderNo: string, orderId: string): Promise<void> {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
         "UPDATE submissions SET status = 'done', order_no = ?, order_id = ?, at = ? WHERE draft_id = ?",
@@ -224,11 +234,54 @@ export class UserState extends DurableObject<Env> {
       );
       this.dropDraft(draftId, false);
     });
+    await this.scheduleAlarm();
   }
 
   /** Nothing was saved (a name wasn't found, the database was down): the draft can be edited and sent again. */
   abortSubmit(draftId: string): void {
     this.ctx.storage.sql.exec("DELETE FROM submissions WHERE draft_id = ? AND status = 'submitting'", draftId);
+  }
+
+  /**
+   * The alarm: housekeeping an idle object does for itself. It throws away a
+   * draft left untouched for 24 hours (with the "submitting" marker an
+   * abandoned, unconfirmed submit left behind), forgets finished submissions
+   * after 7 days and old rate-limit rows, then sets the next alarm if anything
+   * is left to expire. With no requests and nothing to expire the object just
+   * sleeps: it costs nothing and is evicted from memory.
+   *
+   * Cloudflare runs an alarm at least once and retries one that throws, so
+   * everything here is safe to run twice.
+   */
+  async alarm(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    const draft = this.getDraft();
+    if (draft && now - draft.updatedAt >= DRAFT_TTL_MS) {
+      const sub = this.submissionOf(draft.draftId);
+      // A submit started moments ago is still writing the order: leave the draft, look again soon.
+      if (!(sub?.status === "submitting" && now - sub.at < IN_PROGRESS_MS)) this.dropDraft(draft.draftId);
+    }
+    sql.exec("DELETE FROM submissions WHERE status = 'done' AND at <= ?", now - SUBMISSION_TTL_MS);
+    sql.exec("DELETE FROM write_calls WHERE at <= ?", now - RATE_WINDOW_MS);
+    await this.scheduleAlarm();
+  }
+
+  /** Sets the one alarm to the soonest thing that will expire, or removes it when nothing will. */
+  private async scheduleAlarm(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const times: number[] = [];
+    const draft = this.getDraft();
+    if (draft) {
+      const sub = this.submissionOf(draft.draftId);
+      times.push(
+        sub?.status === "submitting" ? Math.max(draft.updatedAt + DRAFT_TTL_MS, sub.at + IN_PROGRESS_MS) : draft.updatedAt + DRAFT_TTL_MS,
+      );
+    }
+    const oldest = sql.exec<{ at: number | null }>("SELECT min(at) AS at FROM submissions WHERE status = 'done'").one().at;
+    if (oldest !== null) times.push(oldest + SUBMISSION_TTL_MS);
+    if (times.length === 0) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.min(...times));
   }
 
   private submissionOf(draftId: string) {
