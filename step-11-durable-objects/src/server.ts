@@ -3,7 +3,10 @@ import { env } from "cloudflare:workers";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
-import { registerDraftTools } from "./tools/draft-order";
+import { registerAddToDraft } from "./tools/add-to-draft";
+import { registerViewDraft } from "./tools/view-draft";
+import { registerClearDraft } from "./tools/clear-draft";
+import { registerSubmitDraft } from "./tools/submit-draft";
 import { registerDescribeSchema } from "./tools/describe-schema";
 import { registerGetCompanySettings } from "./tools/get-company-settings";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
@@ -57,7 +60,10 @@ export function createServer(): McpServer {
   registerOpenOrderForm(server, env);
 
   // The draft order, kept in the caller's own UserState Durable Object (step 11).
-  registerDraftTools(server, env);
+  registerAddToDraft(server, env);
+  registerViewDraft(server, env);
+  registerClearDraft(server, env);
+  registerSubmitDraft(server, env);
 
   // The company tools: the caller's own memberships, the company's settings
   // (Neon, cached in KV) and its members (D1, admins only).

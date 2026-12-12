@@ -42,6 +42,10 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "find_products", args: { query: "something to stop pipe leaks" } },
   { name: "add_policy_document", args: { name: "zz-probe", text: "# Probe\n1. A probe rule." } },
   { name: "open_order_form", args: {} },
+  { name: "add_to_draft", args: { product: "Nothing", quantity: 1 } },
+  { name: "view_draft", args: {} },
+  { name: "clear_draft", args: {} },
+  { name: "submit_draft", args: {} },
 ];
 
 describe("a removed member", () => {

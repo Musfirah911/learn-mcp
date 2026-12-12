@@ -15,6 +15,8 @@ export default defineConfig({
 		env: {
 			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-11.mirealliora.workers.dev"),
 			// Write calls (every tool that is not read-only) allowed per user per minute.
+			// The binding the code uses: env.USER_STATE.getByName(...). The class itself is declared in exports above.
+			USER_STATE: bindings.durableObject({ worker: "learn-mcp-step-11", exportName: "UserState" }),
 			WRITE_RATE_LIMIT: bindings.text("20"),
 			CIMD_ALLOWED_HOSTS: bindings.text("claude.ai,claude.com,chatgpt.com,openai.com"),
 			AUTH_DB: bindings.d1({

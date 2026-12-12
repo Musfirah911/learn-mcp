@@ -1,12 +1,12 @@
-import { exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import type { TenantContext } from "../tenant/context";
 import { tenantObjectName } from "../tenant/keys";
 import type { UserState } from "./user-state";
 
-// A Durable Object class the Worker exports (declared in cloudflare.config.ts)
-// is a namespace at runtime, but the generated types only know it as a generic
-// class, so this one cast gives it its real type.
-const userStates = (exports as unknown as { UserState: DurableObjectNamespace<UserState> }).UserState;
+// The binding is declared by worker name in cloudflare.config.ts, so the
+// generated types know it only as an untyped namespace. This gives it the
+// class's real method types (a type annotation only: nothing changes at runtime).
+const userStates = env.USER_STATE as DurableObjectNamespace<UserState>;
 
 /**
  * The caller's own UserState object. This is the only place a UserState is

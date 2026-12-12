@@ -85,7 +85,10 @@ export async function createTestBranch(config: NeonTestConfig): Promise<TestBran
   const parentId = await parentBranchId(config);
   const branchName = `test-run-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   // If this run crashes before it can delete the branch, Neon deletes it anyway.
-  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  // The safety net must outlast the longest run: the whole suite takes over an
+  // hour with --no-file-parallelism, and a branch that expires mid-run fails
+  // every later file with "password authentication failed" or "endpoint not found".
+  const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
 
   const created = await neon<{ branch: { id: string }; operations: Operation[] }>(
     config,

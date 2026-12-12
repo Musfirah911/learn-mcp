@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
 import { findAnomalies, flatRowCount } from "../src/sales/anomalies";
-import { createOrder } from "../src/sales/create-order";
+import { type CreateOrderOutcome, createOrder } from "../src/sales/create-order";
 import { type OrderFilters, decodeCursor, listOrders } from "../src/sales/orders";
 import { SUMMARY_GROUPS, salesSummary } from "../src/sales/orders";
 import { QUESTIONS, QUESTION_NAMES, runQuestion } from "../src/sales/questions";
@@ -96,6 +96,19 @@ async function expectFiltersByOrg<T>(
   }
   expect(bypassing, `${label} answers differently without row-level security`).toEqual(underRls);
 }
+
+/**
+ * createOrder's result carries the new order's database id. It comes from a
+ * sequence, and a rolled-back insert still uses up a number, so the second of
+ * the two runs always gets a higher id. The id says nothing about row-level
+ * security, so it is left out of the comparison; the order number stays in.
+ */
+const withoutOrderId = async (result: Promise<CreateOrderOutcome>) => {
+  const outcome = await result;
+  if (!outcome.ok) return outcome;
+  const { orderId: _orderId, ...rest } = outcome;
+  return rest;
+};
 
 describe("the query check itself", () => {
   it("really bypasses row-level security as the owner", async () => {
@@ -212,7 +225,7 @@ describe("every business query filters by org_id itself", () => {
     const items = [{ product: "Cordless Drill 18V", quantity: 1 }];
     // Bob's own order: the same number both ways, or the numbering read another company's orders.
     await expectFiltersByOrg("createOrder", (db, org) =>
-      createOrder(db, org, { customer: "accounts@alnoortraders.example", items, orderDate: "2025-12-31" }),
+      withoutOrderId(createOrder(db, org, { customer: "accounts@alnoortraders.example", items, orderDate: "2025-12-31" })),
     );
     // Alice's names: "not found" both ways, or a lookup crossed companies.
     await expectFiltersByOrg("createOrder (Alice's customer)", (db, org) =>
