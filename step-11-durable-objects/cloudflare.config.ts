@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 
 export default defineConfig({
 	worker: {
@@ -7,6 +7,10 @@ export default defineConfig({
 		entrypoint: "src/index.ts",
 		observability: {
 			enabled: true,
+		},
+		// One UserState Durable Object per signed-in user (src/state/user-state.ts), SQLite-backed.
+		exports: {
+			UserState: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
 			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-11.mirealliora.workers.dev"),

@@ -4,6 +4,9 @@ import { guardMcp } from "./auth/guard";
 import { isPagePath, renderPage } from "./auth/pages";
 import { createServer } from "./server";
 
+// A Durable Object class must be exported from the Worker's entry module.
+export { UserState } from "./state/user-state";
+
 const MCP_ROUTE = "/mcp";
 
 // Built once when the Worker starts. That is safe because the handler holds no
