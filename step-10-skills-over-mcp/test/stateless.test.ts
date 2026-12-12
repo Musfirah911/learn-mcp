@@ -33,6 +33,7 @@ describe("tool list", () => {
       "list_my_companies",
       "get_company_settings",
       "update_company_settings",
+      "update_company_playbook",
       "invite_member",
       "remove_member",
       "search_sales_policy",
@@ -48,6 +49,8 @@ describe("tool list", () => {
       update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Adds a pending invitation; a repeat returns the same one.
       invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      // Overwrites the old values; the same call twice leaves the same playbook.
+      update_company_playbook: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Takes away someone's access; removing them again changes nothing more.
       remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Replaces a policy document of the same name; the same call twice leaves the same passages.
@@ -84,6 +87,8 @@ describe("tool list", () => {
     expect(capabilities.tools).toBeDefined();
     expect(capabilities.resources).toBeDefined();
     expect(capabilities.prompts).toBeUndefined();
+    // Skills over MCP (step 10) is declared as an extension, not a primitive.
+    expect(capabilities.extensions).toHaveProperty(["io.modelcontextprotocol/skills"]);
   });
 });
 

@@ -343,8 +343,24 @@ describe("resource and prompt URIs", () => {
     }
   });
 
-  it.each(["resources/templates/list", "prompts/list"])("%s offers A nothing at all", async (method) => {
-    const { body } = await postRpc<Record<string, unknown[]>>(method, {}, undefined, a.accessToken);
+  it("resources/templates/list offers A exactly the one skills template, and no company data", async () => {
+    const { body } = await postRpc<{ resourceTemplates: { name: string; uriTemplate: string }[] }>(
+      "resources/templates/list",
+      {},
+      undefined,
+      a.accessToken,
+    );
+    expect(body.error).toBeUndefined();
+    expect(body.result!.resourceTemplates).toHaveLength(1);
+    expect(body.result!.resourceTemplates[0]).toMatchObject({
+      name: "io.modelcontextprotocol/skills",
+      uriTemplate: "skill://{+path}",
+    });
+    expect(leaked(body, bSecrets())).toEqual([]);
+  });
+
+  it("prompts/list offers A nothing at all", async () => {
+    const { body } = await postRpc<Record<string, unknown[]>>("prompts/list", {}, undefined, a.accessToken);
     expect(leaked(body, bSecrets())).toEqual([]);
     if (body.result) {
       for (const list of Object.values(body.result)) if (Array.isArray(list)) expect(list).toEqual([]);

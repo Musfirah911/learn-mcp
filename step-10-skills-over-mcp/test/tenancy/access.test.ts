@@ -35,6 +35,7 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "list_my_companies", args: {} },
   { name: "get_company_settings", args: {} },
   { name: "update_company_settings", args: { currency: "USD" } },
+  { name: "update_company_playbook", args: { monthly_revenue_target: 50000 } },
   { name: "invite_member", args: { email: "nobody@example.com" } },
   { name: "remove_member", args: { email: "nobody@example.com" } },
   { name: "search_sales_policy", args: { question: "how much discount can I give?" } },

@@ -10,6 +10,7 @@ const CONNECTOR = "stockroom_connector";
 /** Every table that holds a company's rows. */
 const TENANT_TABLES = [
   "public.categories",
+  "public.company_playbook", // migration 0012
   "public.company_settings", // migration 0009
   "public.customers",
   "public.order_items",
@@ -28,6 +29,7 @@ const TENANT_TABLES = [
 /** Exactly what the connector may do, and nothing more (migration 0006). */
 const EXPECTED_GRANTS = [
   "public.categories SELECT",
+  "public.company_playbook SELECT", // plus INSERT and UPDATE on named columns only, checked below (migration 0012)
   "public.company_settings SELECT", // plus UPDATE on four columns only, checked below
   "public.customers SELECT",
   "public.order_items INSERT",
@@ -110,6 +112,32 @@ describe("the connector role", () => {
     ).rejects.toMatchObject({ code: "42501" });
     await expect(
       asConnector("org-x", (db) => db.query(`INSERT INTO public.company_settings (org_id) VALUES ('org-x')`)),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("may update only the playbook values, never a playbook row's company, and may not delete one (migration 0012)", async () => {
+    const { rows } = await withOwnerDb((db) =>
+      db.query<{ column: string }>(
+        `SELECT a.attname AS column
+         FROM pg_attribute a
+         WHERE a.attrelid = 'public.company_playbook'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+           AND has_column_privilege($1, a.attrelid, a.attnum, 'UPDATE')
+         ORDER BY 1`,
+        [CONNECTOR],
+      ),
+    );
+    expect(rows.map((r) => r.column)).toEqual([
+      "monthly_revenue_target",
+      "product_terms",
+      "signoff_steps",
+      "updated_at",
+      "updated_by",
+    ]);
+    await expect(
+      asConnector("org-x", (db) => db.query(`UPDATE public.company_playbook SET org_id = 'org-y' WHERE org_id = 'org-x'`)),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asConnector("org-x", (db) => db.query(`DELETE FROM public.company_playbook WHERE org_id = 'org-x'`)),
     ).rejects.toMatchObject({ code: "42501" });
   });
 
