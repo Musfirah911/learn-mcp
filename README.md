@@ -9,7 +9,7 @@
 Welcome, readers of [The AI Agent Factory](https://agentfactory.panaversity.org/)! If you have finished your study for [PCAO-F](https://agentfactory.panaversity.org/appendices/exams/associate-foundations/overview/) (Panaversity Certified Associate: Foundations), congratulations: you already know how to work with AI agents and manage the work they do. Now it's time to build. This bootcamp is your hands-on preparation for **CCDV-F** (Claude Certified Developer: Foundations), Anthropic's developer exam, and for **PCDV-F** (Panaversity Certified Developer: Foundations), the Panaversity exam that mirrors it. Just as important, it teaches you to monetize these skills in the international market: building MCP apps for paying clients as a **Forward Deployed Engineer (FDE)** or for your own startup.
 
 > [!NOTE]
-> **🏆 Pakistan's First FDE Hackathon: Build and Sell MCP Apps.** Complete this bootcamp in your fork and submit it by **Sunday 13 December 2026, 11:59 PM (PKT)** for a chance to work with Zia Khan and his team on Business MCP Apps for the international market. Open to everyone in Pakistan, free to enter. **[Read the hackathon announcement](docs/fde-hackathon.md)**, and see who has finished so far in the **[Official All Pakistan FDE and AI-Native Startup Founders Ranking](RANKING.md)**.
+> **🏆 Pakistan's First FDE Hackathon: Build and Sell MCP Apps.** Complete this bootcamp in your fork and submit it by **Sunday 17 January 2027, 11:59 PM (PKT)** for a chance to work with Zia Khan and his team on Business MCP Apps for the international market. Open to everyone in Pakistan, free to enter. **[Read the hackathon announcement](docs/fde-hackathon.md)**, and see who has finished so far in the **[Official All Pakistan FDE and AI-Native Startup Founders Ranking](RANKING.md)**.
 
 > [!TIP]
 > **💰 On a budget?** Start with our student guide **[Affordable Agentic AI Development](docs/affordable-agentic-ai.md)**: which AI tools are free, what is worth paying for, and how to compare costs before you buy. Then read **[The Quratulain Zero-Cost AI Workflow](docs/quratulain-zero-cost-ai-workflow.md)**, how the first learner to complete this bootcamp did it for $0 of new spending. See also [What it costs](#what-it-costs) for this bootcamp.
@@ -42,6 +42,14 @@ This bootcamp aims for all three, so it teaches three professional capabilities 
 - **Deliver measurable value through AI.** Every step answers a real request from your client, Stockroom, and the capstone is a product you can show a paying client, with plans and usage limits from step 20.
 
 Build with AI. Think independently of AI. Deliver measurable value through AI. Together they are the foundation for becoming one of the next generation of Forward Deployed Engineers.
+
+## The big idea: outcome as a service
+
+Clients don't want to be in the software business. They want the work done. In a [short keynote](https://www.facebook.com/share/v/1FLUJtzSXp/) in December 2026, the innovation strategist Shawn Kanungo put it bluntly: "SaaS is dead." Customers want to pay for "outcomes," and software will "go headless": people tell their AI agent the goal, and the agent uses the software in the background. That is one speaker's view, not proof, but *The AI Agent Factory* makes [outcome as a service](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/#outcome-as-a-service-the-theme-of-this-book) its main theme, with one correction: software doesn't die. It becomes the rails the agents run on.
+
+This bootcamp builds those rails. Your MCP server is headless software: Claude and ChatGPT call its tools for the user, and an MCP App shows a screen only where a person needs to see or decide something (steps 9 and 19). Stockroom doesn't sell its customers another tool to click through. It sells sales questions answered and orders handled, with your server doing the work behind the chat. Some people go further and say programming is no longer needed. Don't believe that part: you still build a typed, tested server. What changes is how. Claude writes most of the code, and your job moves to specifying it, shaping its architecture and checking it (steps 16 and 17).
+
+> **AI Workers are the means. Trusted outcomes are the value. Human accountability is the foundation.**
 
 ## Why this bootcamp
 
@@ -76,6 +84,10 @@ The book and all four Panaversity programs share four [desired outcomes](docs/de
 The first desired outcome is the one the others rest on: becoming a **self-directed learner**, someone who takes responsibility for their own learning, and who is curious, reflective and persevering in the lifelong pursuit of learning, driven by passion and purpose. AI tools change every few months, so the skill that lasts is teaching yourself the next one.
 
 In every step you set your own goal, make the AI explain its work instead of just doing it, find answers yourself when you are stuck, and end with three reflection lines in `NOTES.md`: what you learned, what was hard and how you got past it, and what you will learn next on your own. **[Take charge of your own learning](docs/take-charge-of-your-own-learning.md)** shows how, with a prompt for each. Hold yourself to one rule: if you can't explain what you submit, you haven't learned it yet.
+
+## How you learn: Read, Build, Defend
+
+This bootcamp is taught with the **[Panaversity AI Learning Framework (PALF): Read, Build, Defend](docs/ai-learning-framework.md)**, the way the book and every Panaversity program work together. **Read** the book at home, for understanding. **Build** each step in your own fork, in a class or on your own, for skill. **Defend** your work, through project defences, AI-free challenges and grading against a public rubric, for proof that someone else can check. Classes follow the steps, not the book's chapters: you read before class, and class time goes to building, with the instructor beside you. Competence first; the certificate follows.
 
 ## Required entrepreneurial reading
 
