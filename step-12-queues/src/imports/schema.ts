@@ -1,0 +1,89 @@
+import * as z from "zod";
+import { TenantEnvelopeSchema } from "../tenant/keys";
+
+/**
+ * The shapes shared by the two ends of the order-imports queue: the tool that
+ * sends (bulk_import_orders) and the consumer that receives. One schema, so
+ * the consumer checks exactly what the tool promised to send.
+ */
+
+/** The CSV's header, in this order. */
+export const CSV_COLUMNS = ["order_no", "order_date", "customer_email", "product", "quantity", "unit_price"] as const;
+
+/** Limits on one import. The CSV travels through the model's context, so it stays small. */
+export const MAX_CSV_BYTES = 64_000;
+export const MAX_ROWS = 500;
+/** The longest value one cell may hold. */
+export const MAX_CELL = 200;
+/** Rows per queue message. */
+export const ROWS_PER_MESSAGE = 50;
+
+const cell = z.string().max(MAX_CELL);
+
+/**
+ * One CSV row, as text. The tool checks only the file's shape (header, sizes,
+ * cell count); whether a date is a date or a product exists is checked by the
+ * consumer, which records a bad row as failed with a reason instead of
+ * refusing the whole file.
+ */
+export const ImportRowSchema = z.strictObject({
+  /** 1 is the first row after the header. With importId, the idempotency key. */
+  rowNo: z.number().int().min(1).max(MAX_ROWS),
+  orderNo: cell,
+  orderDate: cell,
+  customerEmail: cell,
+  product: cell,
+  quantity: cell,
+  unitPrice: cell,
+});
+
+export type ImportRow = z.infer<typeof ImportRowSchema>;
+
+/** One queue message: up to 50 rows of one import, in the step 7 tenant envelope. */
+export const ImportMessageSchema = z.strictObject({
+  /** The message format's version, so a later change can tell old messages apart. */
+  v: z.literal(1),
+  /** Who the work is for. The consumer re-checks this person's membership and role. */
+  tenant: TenantEnvelopeSchema,
+  importId: z.uuid(),
+  rows: z.array(ImportRowSchema).min(1).max(MAX_ROWS),
+});
+
+export type ImportMessage = z.infer<typeof ImportMessageSchema>;
+
+/** The queue bulk_import_orders sends to, and the queue its failed messages end in (cloudflare.config.ts). */
+export const IMPORT_QUEUE = "learn-mcp-step-12-order-imports";
+export const IMPORT_DLQ = "learn-mcp-step-12-order-imports-dlq";
+
+/** The largest values a row may hold. */
+export const MAX_QUANTITY = 10_000;
+export const MAX_UNIT_PRICE = 99_999_999.99;
+
+/**
+ * A row's values, checked. The consumer parses each row with this; a row that
+ * fails is recorded as failed with the first message below, never retried:
+ * the same text would fail the same way every time.
+ */
+export const ValidRowSchema = z.object({
+  orderNo: z
+    .string()
+    .min(1, { error: "order_no is empty." })
+    .max(50, { error: "order_no is longer than 50 characters." }),
+  orderDate: z.iso.date({ error: "order_date must be a date written YYYY-MM-DD." }),
+  customerEmail: z
+    .string()
+    .min(1, { error: "customer_email is empty." })
+    .transform((email) => email.toLowerCase()),
+  product: z.string().min(1, { error: "product is empty." }),
+  quantity: z
+    .string()
+    .regex(/^[0-9]{1,6}$/, { error: "quantity must be a whole number." })
+    .transform(Number)
+    .refine((n) => n >= 1 && n <= MAX_QUANTITY, { error: `quantity must be 1 to ${MAX_QUANTITY}.` }),
+  unitPrice: z
+    .string()
+    .regex(/^[0-9]{1,8}(\.[0-9]{1,2})?$/, { error: "unit_price must be a plain number with at most 2 decimals, such as 89.00." })
+    .transform(Number),
+});
+
+export type ValidRow = z.infer<typeof ValidRowSchema>;
