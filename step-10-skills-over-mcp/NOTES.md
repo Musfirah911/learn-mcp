@@ -20,6 +20,10 @@ Live /mcp URL: https://learn-mcp-step-10.mirealliora.workers.dev/mcp
 - **MCP Inspector (v2.19.0):** connected over Streamable HTTP as company 1. The Skills tab lists `monthly-sales-review` and `company-playbook`. `monthly-sales-review` shows Conformance 0 errors, 0 warnings, 2 resource files. Verify all: [RESULT]. `company-playbook` showed company 1's values (50000, Net 30, two sign-off steps).
 - **Test suite:** all 25 files, 462 tests pass. The first full run (62 min) failed because the Neon test branch disappeared mid-run, and some test expectations were stale after step 10 (company_playbook table, update_company_playbook tool, skill:// template). I updated those without weakening any security check and reran in two parts.
 
+## Video Link 
+
+Link: https://drive.google.com/file/d/1Z6x2eXwpK_WiZH-6zKOUpNODtUO_L2DU/view?usp=sharing
+
 ## Client support status
 - Claude: loads and uses skills from the server.
 - ChatGPT: does not load skills from the server yet (Partial). It still uses the tools and per-company settings correctly.
