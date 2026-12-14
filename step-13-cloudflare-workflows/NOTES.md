@@ -34,8 +34,8 @@ Practice: 1C, 2B, 3A, 4D, 5B, 6B, 7A, 8C, 9D, 10C, 11C, 12A, 13D, 14B, 15D
 
 ## Reflection
 
-**What I learned:**
+What I learned: My generate_sales_report Workflow runs the report as saved steps with fixed names, so a crash skips finished steps, and it waits for an admin's approval with step.waitForEvent, re-checking that admin right before publishing.
 
-**What was hard and how I got past it:**
+What was hard and how I got past it: My first deploy failed twice, so I created the copied queues by hand and deployed with a separate secrets file holding only `BETTER_AUTH_SECRET`, because `.dev.vars` also had the localhost URL that would break live sign-in. My internet also kept dropping during tests: one full run took about 5 hours and failed 127 tests. I learned to read the errors before trusting the count, delete the leftover Neon test branches, and rerun only the failed files, which then all passed (265 of 265).
 
-**What I will learn next on my own:**
+What I will learn next on my own: How Workflows handle retries and limits on the free plan, and how the MCP Tasks extension in step 14 puts a standard shape on what I built by hand here.
