@@ -7,6 +7,8 @@ import { createServer } from "./server";
 
 // A Durable Object class must be exported from the Worker's entry module.
 export { UserState } from "./state/user-state";
+// So must a Workflow class: SalesReportWorkflow is declared in cloudflare.config.ts and bound as SALES_REPORT.
+export { SalesReportWorkflow } from "./reports/workflow";
 
 const MCP_ROUTE = "/mcp";
 

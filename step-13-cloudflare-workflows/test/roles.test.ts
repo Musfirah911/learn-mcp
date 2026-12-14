@@ -20,6 +20,8 @@ const TENANT_TABLES = [
   "public.policy_documents", // migration 0010
   "public.policy_passages", // migration 0010
   "public.products",
+  "public.sales_report_lines", // migration 0014
+  "public.sales_reports", // migration 0014
   "public.tenants", // the catalog, migration 0008
   "staging.flat_sales",
   "staging.order_lines_2nf",
@@ -49,6 +51,10 @@ const EXPECTED_GRANTS = [
   "public.policy_passages INSERT",
   "public.policy_passages SELECT",
   "public.products SELECT",
+  "public.sales_report_lines INSERT", // plus UPDATE on four measured columns only, checked below (migration 0014)
+  "public.sales_report_lines SELECT",
+  "public.sales_reports INSERT", // plus UPDATE on the run's own columns only, checked below (migration 0014)
+  "public.sales_reports SELECT",
   "public.tenants SELECT", // read only: rows are written by the owner (migration 0008)
   "staging.flat_sales SELECT",
 ];
@@ -144,6 +150,41 @@ describe("the connector role", () => {
     ).rejects.toMatchObject({ code: "42501" });
     await expect(
       asConnector("org-x", (db) => db.query(`DELETE FROM public.company_playbook WHERE org_id = 'org-x'`)),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("may update only a report run's own columns, never its company, owner or year, and may not delete one (migration 0014)", async () => {
+    const updatable = (table: string) =>
+      withOwnerDb((db) =>
+        db.query<{ column: string }>(
+          `SELECT a.attname AS column
+           FROM pg_attribute a
+           WHERE a.attrelid = $2::regclass AND a.attnum > 0 AND NOT a.attisdropped
+             AND has_column_privilege($1, a.attrelid, a.attnum, 'UPDATE')
+           ORDER BY 1`,
+          [CONNECTOR, table],
+        ),
+      );
+    expect((await updatable("public.sales_reports")).rows.map((r) => r.column)).toEqual([
+      "approved_by",
+      "current_step",
+      "published_at",
+      "status",
+      "status_reason",
+      "summary",
+    ]);
+    // The ledger's rows are upserted, so only the measured columns change: never the key.
+    expect((await updatable("public.sales_report_lines")).rows.map((r) => r.column)).toEqual(["name", "orders", "revenue", "units"]);
+    for (const table of ["sales_reports", "sales_report_lines"]) {
+      await expect(
+        asConnector("org-x", (db) => db.query(`UPDATE public.${table} SET org_id = 'org-y' WHERE org_id = 'org-x'`)),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        asConnector("org-x", (db) => db.query(`DELETE FROM public.${table} WHERE org_id = 'org-x'`)),
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(
+      asConnector("org-x", (db) => db.query(`UPDATE public.sales_reports SET created_by = 'someone' WHERE org_id = 'org-x'`)),
     ).rejects.toMatchObject({ code: "42501" });
   });
 

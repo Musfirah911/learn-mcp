@@ -45,6 +45,9 @@ describe("tool list", () => {
       "add_policy_document",
       "bulk_import_orders",
       "get_import_status",
+      "start_sales_report",
+      "get_report_status",
+      "approve_report",
     ]);
 
     // The writes and their hints; every other tool only reads.
@@ -69,6 +72,10 @@ describe("tool list", () => {
       add_policy_document: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Queues rows that only add orders; the same call twice starts two imports.
       bulk_import_orders: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Adds a report record and starts a job; the same call twice starts two reports.
+      start_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Only sends an event; approving the same report twice publishes it once.
+      approve_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     };
 
     for (const tool of tools) {

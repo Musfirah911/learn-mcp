@@ -11,6 +11,9 @@ export default defineConfig({
 		// One UserState Durable Object per signed-in user (src/state/user-state.ts), SQLite-backed.
 		exports: {
 			UserState: exports.durableObject({ storage: "sqlite" }),
+			// The year-end sales report (src/reports/workflow.ts). The name is the Workflow's identity in the
+			// account, so it carries the step number and never collides with an earlier step's Workflow.
+			SalesReportWorkflow: exports.workflow({ name: "learn-mcp-step-13-sales-report" }),
 		},
 		// Consumer: this Worker's queue() handler gets the import messages (src/index.ts).
 		triggers: [
@@ -65,6 +68,13 @@ export default defineConfig({
 			AI: bindings.ai({}),
 			// Producer: bulk_import_orders sends import messages with env.ORDER_IMPORTS.sendBatch(...).
 			ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-13-order-imports" }),
+			// start_sales_report creates runs with env.SALES_REPORT.create(...); get_report_status and approve_report look one up with .get(id).
+			// The name must match the one in exports above.
+			SALES_REPORT: bindings.workflow({
+				name: "learn-mcp-step-13-sales-report",
+				worker: "learn-mcp-step-13",
+				exportName: "SalesReportWorkflow",
+			}),
 		},
 	},
 });

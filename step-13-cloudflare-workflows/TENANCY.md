@@ -124,7 +124,7 @@ Not-found answers must be identical whether a record belongs to another company 
 | `scripts/neon-migrate.ts`, `db/migrate.ts` | Owner connection to one database from `NEON_MIGRATE_URL` | **Done:** `npm run neon:migrate:all` (and `neon:status:all`) checks every tenant database first, then applies the same migrations to each, shared first, stopping at the first failure and printing each database's version. Owner strings come from `.env` (`NEON_MIGRATE_URL` and `NEON_MIGRATE_URL_<binding>`); it refuses to start if one is missing. The single-database scripts take `-- --db <binding>`. |
 | `scripts/neon-connector.ts` | Creates the connector role on one database | Run per tenant database, so each dedicated database has its own connector role without `BYPASSRLS`. |
 | `db/seed.ts`, `scripts/neon-seed.ts` | Sets the company per transaction | Unchanged; seed the dedicated company into its own database. |
-| Queues, Workflows, tasks, events | Queues from step 12 (4.8.1) | **Done:** the `TenantEnvelope { orgId, userId, requestId }` type and `tenantObjectName(ctx)` for Durable Objects now, with unit tests, so steps 11 to 15 use them from the start. Handlers will re-check membership and role before each consequential action. |
+| Queues, Workflows, tasks, events | Queues from step 12 (4.8.1), Workflows from step 13 (4.8.2) | **Done:** the `TenantEnvelope { orgId, userId, requestId }` type and `tenantObjectName(ctx)` for Durable Objects now, with unit tests, so steps 11 to 15 use them from the start. Handlers will re-check membership and role before each consequential action. |
 
 ### 4.8.1 The order-imports queue (step 12)
 
@@ -139,6 +139,20 @@ Not-found answers must be identical whether a record belongs to another company 
 - **Status.** `get_import_status` returns only imports the caller started, in the caller's company. Another user's import and one that doesn't exist get the same answer.
 - **Logs.** One line per message: company, user, request, import ID, outcome and counts. Never the rows.
 - **Tests.** `test/imports.test.ts`, `test/import-consumer.test.ts` and `test/import-status.test.ts`: a message for another company writes nothing, removal and demotion mid-import refuse the rest, and a batch delivered twice makes no duplicates.
+
+### 4.8.2 The sales report Workflow (step 13)
+
+`start_sales_report` starts the `SalesReportWorkflow` (`src/reports/`), bound as `SALES_REPORT`. It builds a year-end report in steps, then waits for an admin to approve it with `approve_report` before it publishes.
+
+- **Envelope.** The Workflow's params carry `TenantEnvelope { orgId, userId, requestId }` and the year, built by `tenantEnvelope(ctx)` from the verified context. No tool has a company or user argument. The report's ID is the instance ID.
+- **Company check.** Every step reads the run's row under row-level security in the envelope's company and stops (`NonRetryableError`) if that company doesn't have it or someone else started it. `get_report_status` and `approve_report` look the report up in Neon **before** the ID reaches `env.SALES_REPORT.get(id)`: instance IDs are global to the Worker, so an ID must never be passed on unchecked. Another company's report and one that doesn't exist get the same answer.
+- **Authority at run time.** Every step re-reads the starter's membership from D1 (`resolveForWork`). The one consequential action, publishing, also reads the **approver's** role (`currentRole`) and does so in the same step as the write, because a step's result is cached and a separate check would replay a stale yes. The starter no longer a member, or the approver no longer an admin: the report is marked `refused` with the reason and nothing is published.
+- **Approver.** Sent in the event by `approve_report`, from the verified token (admins only). A tool input can't name one.
+- **Database.** `sales_reports` and `sales_report_lines` (migration 0014) carry `org_id` under the same forced policy as every business table, and are written through `forTenant`, so the tenant router picks the company's database. Steps pass each other only small totals; the data goes in the ledger (a saved step result is capped at 1 MiB).
+- **Idempotency.** The ledger's key is `(org_id, report_id, month, kind, key)` and rows are upserted, so a retried step writes the same rows. Status changes only move a run that is still going.
+- **Visibility.** Any member of the company can read its reports (the figures are what `get_sales_summary` already shows them, and an approving admin must be able to read a report someone else started). Only admins approve.
+- **Logs.** One `report_step` line per step attempt: company, user, request, report, step, outcome and duration. Never the rows, the figures or an error's message. A step that runs out of retries is recorded in words a user can act on, never the raw error.
+- **Tests.** `test/reports.test.ts`: removal and demotion before publishing refuse the report, another company's calls look like a made-up ID, a month added twice leaves the same rows, and a month that fails once is retried.
 
 ### 4.9 Tests
 

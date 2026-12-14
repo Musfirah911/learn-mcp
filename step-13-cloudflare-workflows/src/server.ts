@@ -4,6 +4,9 @@ import { registerAnswerBusinessQuestion } from "./tools/answer-business-question
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerBulkImportOrders } from "./tools/bulk-import-orders";
 import { registerGetImportStatus } from "./tools/get-import-status";
+import { registerApproveReport } from "./tools/approve-report";
+import { registerGetReportStatus } from "./tools/get-report-status";
+import { registerStartSalesReport } from "./tools/start-sales-report";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerAddToDraft } from "./tools/add-to-draft";
 import { registerViewDraft } from "./tools/view-draft";
@@ -84,6 +87,11 @@ export function createServer(): McpServer {
   // Step 12: background imports through the order-imports queue.
   registerBulkImportOrders(server, env);
   registerGetImportStatus(server, env);
+
+  // Step 13: the year-end sales report, a durable Cloudflare Workflow (src/reports/).
+  registerStartSalesReport(server, env);
+  registerGetReportStatus(server, env);
+  registerApproveReport(server, env);
 
   // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
   skillsExtension.attach(server);
