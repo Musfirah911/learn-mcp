@@ -76,7 +76,7 @@ describe("the tenant context", () => {
 
   it("is available to context-free callbacks inside runAsTenant, and nowhere else", () => {
     expect(runAsTenant(a, () => currentTenant())).toBe(a);
-    expect(() => currentTenant()).toThrow(/no signed-in user/);
+    expect(() => currentTenant()).toThrow(/No one is signed in/);
   });
 });
 

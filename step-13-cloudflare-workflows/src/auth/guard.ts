@@ -51,10 +51,14 @@ export function guardMcp(
 }
 
 const REFUSALS: Record<TenantRefusal, string> = {
-  no_company_claim: "This token doesn't name a user and a company. Disconnect the app and connect it again.",
-  not_a_member: "You are not a member of this company any more. Ask an admin to add you, then reconnect.",
-  not_onboarded: "This company isn't set up on Stockroom yet. Ask Stockroom support to finish setting it up.",
-  misconfigured: "This company's data can't be reached right now. Stockroom support has to fix its setup.",
+  no_company_claim:
+    "We couldn't tell which person and company this connection is for, so nothing was opened. Disconnect the app and connect it again.",
+  not_a_member:
+    "You are not a member of this company any more, so you can't use its sales data. Ask an admin of the company to add you again, then disconnect and reconnect the app.",
+  not_onboarded:
+    "This company isn't set up on Stockroom yet, so there is no sales data to open. Ask Stockroom support to finish setting it up.",
+  misconfigured:
+    "This company's data can't be reached right now because its setup has a problem. It is not caused by anything you did. Ask Stockroom support to fix it.",
 };
 
 function bearerToken(request: Request): string {

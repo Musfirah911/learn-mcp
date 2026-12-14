@@ -53,6 +53,37 @@ export const IMPORT_CHECKS = 5;
 export const REPORT_STATUSES = ["running", "awaiting_approval", "published", "refused", "failed", "expired"] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
+/**
+ * Each status as a phrase that follows "That report", for messages a person
+ * reads. The status codes themselves ("refused", "awaiting_approval") never
+ * appear in a message.
+ */
+export const STATUS_IN_WORDS: Record<ReportStatus, string> = {
+  running: "is still being built",
+  awaiting_approval: "is built and waiting for an admin to approve it",
+  published: "was already published",
+  refused: "was stopped because the person who started it, or the person who approved it, no longer had the right to publish it",
+  failed: "stopped because of a problem and was never finished",
+  expired: "expired because nobody approved it in time",
+};
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * Where a run was, as words a person understands, for a failure message. The
+ * internal step names ("load-2025-07") are for the logs and the status
+ * tool's `step` field, not for a message.
+ */
+export function stageInWords(stage: string): string {
+  const load = /^load-(\d{4})-(\d{2})$/.exec(stage);
+  if (load) return `gathering the figures for ${MONTH_NAMES[Number(load[2]) - 1] ?? "one of the months"} ${load[1]}`;
+  if (stage.startsWith("check-imports") || stage.startsWith("wait-for-imports")) return "checking for order imports still in progress";
+  if (stage === "compute-report") return "adding up the year's totals";
+  if (stage === "wait-for-approval") return "waiting for approval";
+  if (stage === "publish-report") return "publishing the report";
+  return "building the report";
+}
+
 const money = z.number();
 const count = z.number().int();
 

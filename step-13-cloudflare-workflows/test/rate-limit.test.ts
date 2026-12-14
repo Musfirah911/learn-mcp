@@ -27,7 +27,9 @@ describe("the write rate limit", () => {
 
     const refused = await rateLimitError(small, a);
     expect(refused?.isError).toBe(true);
-    expect(refused?.content[0]?.text).toMatch(/^RATE_LIMITED: .*3 write calls a minute.*Nothing was changed\. Wait \d+ seconds, then call again\.$/);
+    expect(refused?.content[0]?.text).toMatch(
+      /^You're making changes too quickly\. Up to 3 changes a minute are allowed.*Nothing was changed\. Please wait \d+ seconds? and try again\.$/,
+    );
 
     // Another user, and the same user ID in another company, are not affected.
     expect(await rateLimitError(small, tenant("org-rl", "someone-else"))).toBeUndefined();
@@ -55,7 +57,7 @@ describe("the write rate limit", () => {
       const result = await callToolAs(user.accessToken, name, args).catch((e: unknown) => e);
       // A wrong-shaped argument would be a protocol error before the tool runs, so check the tool's own reply.
       expect(result, name).not.toBeInstanceOf(Error);
-      expect((result as { content: { text: string }[] }).content[0]!.text, name).toMatch(/^RATE_LIMITED/);
+      expect((result as { content: { text: string }[] }).content[0]!.text, name).toMatch(/^You're making changes too quickly/);
     }
 
     const read = await callToolAs(user.accessToken, "view_draft");

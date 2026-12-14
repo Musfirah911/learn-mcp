@@ -18,8 +18,9 @@ export async function rateLimitError(env: { WRITE_RATE_LIMIT: string }, tenant: 
   const limit = Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_LIMIT;
   const check = await userState(tenant).checkRate(limit);
   if (check.ok) return undefined;
+  const seconds = check.retryAfterSeconds;
   return toolError(
-    `RATE_LIMITED: you can make ${limit} write calls a minute and this was one too many. ` +
-      `Nothing was changed. Wait ${check.retryAfterSeconds} seconds, then call again.`,
+    `You're making changes too quickly. Up to ${limit} changes a minute are allowed, and this one went over that. ` +
+      `Nothing was changed. Please wait ${seconds} ${seconds === 1 ? "second" : "seconds"} and try again.`,
   );
 }

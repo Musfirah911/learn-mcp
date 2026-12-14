@@ -42,7 +42,9 @@ export default {
       return renderPage(pathname);
     }
 
-    return new Response("Not found. The MCP endpoint is /mcp.", { status: 404 });
+    return new Response("There is nothing at this address. To connect Stockroom to your AI app, add /mcp to the end of this site's address.", {
+      status: 404,
+    });
   },
 
   // The queue consumer: the same Worker that serves /mcp also receives the

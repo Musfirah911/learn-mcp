@@ -10,9 +10,9 @@ import { storageError, toolError } from "./errors";
 const inputSchema = z.strictObject({
   year: z
     .number()
-    .int({ error: "year must be a whole number, such as 2025." })
-    .min(MIN_YEAR, { error: `year must be ${MIN_YEAR} or later, such as 2025.` })
-    .max(MAX_YEAR, { error: `year must be ${MAX_YEAR} or earlier, such as 2025.` })
+    .int({ error: "That isn't a whole year. Please give a year such as 2025." })
+    .min(MIN_YEAR, { error: `That year is too early. Reports can cover ${MIN_YEAR} or later; please give a year such as 2025.` })
+    .max(MAX_YEAR, { error: `That year is too far ahead. Reports can cover ${MAX_YEAR} or earlier; please give a year such as 2025.` })
     .optional()
     .describe("The calendar year to report on, such as 2025. Leave it out for the last full calendar year (the year before the current one)."),
 });
@@ -59,12 +59,12 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
       try {
         if (!(await forTenant(env, tenant, (db) => yearHasOrders(db, tenant.orgId, year)))) {
           return toolError(
-            `Your company has no orders in ${year}${requested === undefined ? " (the last full year, used because no year was given)" : ""}, so there is nothing to report. Try another year by passing year; get_sales_summary grouped by month shows which months have sales.`,
+            `Your company has no orders in ${year}${requested === undefined ? " (the last full year, used because no year was given)" : ""}, so there is nothing to report. Nothing was started. Choose a different year, or look at the sales by month to see which months have orders.`,
           );
         }
         await forTenant(env, tenant, (db) => insertReport(db, tenant.orgId, { reportId, createdBy: tenant.userId, year }));
       } catch (error) {
-        return storageError("start_sales_report", error, "Nothing was started; try again in a moment.");
+        return storageError("start_sales_report", error, "Nothing was started. Please try again in a moment.");
       }
 
       // 2. Start the Workflow. Its instance ID is the report's ID. The company
@@ -78,7 +78,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
         await forTenant(env, tenant, (db) =>
           stopReport(db, tenant.orgId, reportId, "failed", "The report could not be started. Start it again.", null),
         ).catch(() => {});
-        return toolError("The report couldn't be started, so nothing is running. Try again in a moment.");
+        return toolError("The report couldn't be started because of a problem on our side, so nothing is running. Please try again in a moment.");
       }
 
       const result = { report_id: reportId, year, status: "running" as const };

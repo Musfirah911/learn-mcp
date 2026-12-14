@@ -11,6 +11,8 @@ import {
   type ReportParams,
   ReportParamsSchema,
   type ReportStatus,
+  STATUS_IN_WORDS,
+  stageInWords,
 } from "./schema";
 import {
   buildSummary,
@@ -172,7 +174,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
           tenant,
           reportId,
           "failed",
-          `The "${failedAt}" step kept failing, so the report was not finished and nothing was published. Start a new report in a moment.`,
+          `While ${stageInWords(failedAt)}, the report kept running into a problem, so it was not finished and nothing was published. Start a new report in a moment.`,
           failedAt,
         ),
       );
@@ -247,12 +249,15 @@ async function inRunUnlogged<T>(
 ): Promise<T | Stopped> {
   const resolved = await resolveForWork(env, tenant);
   if ("refused" in resolved) {
-    return { stopped: "Stopped: this company can't be served right now, so the report was not finished. Nothing was published." };
+    return {
+      stopped:
+        "The report was stopped because your company's data can't be reached right now, so it was not finished. Nothing was published. Start a new report later.",
+    };
   }
   if (resolved.role === null) {
     return {
       stopped:
-        "Stopped: the user who started this report is no longer a member of the company, so it was not finished. Nothing was published.",
+        "The report was stopped because the person who started it is no longer a member of the company, so it was not finished. Nothing was published. Ask a current member to start a new report if it is still needed.",
     };
   }
   return forTenant(env, resolved.company, async (db): Promise<T | Stopped> => {
@@ -260,10 +265,13 @@ async function inRunUnlogged<T>(
     // Row-level security hides another company's run, so this also covers a
     // run started for a company that isn't the one the envelope names.
     if (!row || row.createdBy !== tenant.userId) {
-      return { stopped: "Stopped: this run doesn't match a report started by this user in this company. Nothing was published." };
+      return {
+        stopped:
+          "The report was stopped because its records don't match the person and company it was started for. Nothing was published. Start a new report.",
+      };
     }
     if (!allowed.includes(row.status)) {
-      return { stopped: `Stopped: the report is already ${row.status}, so this run has nothing more to do.` };
+      return { stopped: `The report was stopped because it ${STATUS_IN_WORDS[row.status]}, so there was nothing more to do.` };
     }
     await setStep(db, tenant.orgId, reportId, stepName);
     return work(db);
@@ -305,14 +313,14 @@ async function publishUnlogged(
   let approverId = "";
   if (starter.role === null) {
     refusal =
-      "Not published: the user who started this report is no longer a member of the company. Ask an admin to start a new report.";
+      "The report was not published because the person who started it is no longer a member of the company. Ask a current admin to start a new report.";
   } else if (!approval.success) {
-    refusal = "Not published: the approval didn't say who approved it. Ask an admin to approve again.";
+    refusal = "The report was not published because the approval didn't say who gave it. Ask an admin to approve it again.";
   } else {
     approverId = approval.data.approverId;
     if ((await currentRole(env.AUTH_DB, approverId, tenant.orgId)) !== "admin") {
       refusal =
-        "Not published: the person who approved this report is no longer an admin of the company. Ask a current admin to start a new report and approve it.";
+        "The report was not published because the person who approved it is no longer an admin of the company. Ask a current admin to start a new report and approve it.";
     }
   }
 

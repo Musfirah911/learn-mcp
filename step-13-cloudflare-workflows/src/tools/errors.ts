@@ -36,7 +36,8 @@ export function storageError(tool: string, error: unknown, nextStep: string) {
       ...(typeof constraint === "string" ? { constraint } : {}),
     }),
   );
-  return toolError(`The database couldn't be reached, so ${tool} didn't finish. ${nextStep}`);
+  // Plain words only: no tool name, no database term. `tool` is for the log line above.
+  return toolError(`Something went wrong while reading or saving your company's data, so this didn't finish. ${nextStep}`);
 }
 
 /** Runs a storage call, turning a thrown error into storageError's result. */

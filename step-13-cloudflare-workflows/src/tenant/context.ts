@@ -44,6 +44,9 @@ export type TenantContext = z.infer<typeof TenantContextSchema>;
 export type Role = TenantContext["role"];
 export type Tier = TenantContext["tier"];
 
+/** What a person is told when a call arrives with nobody signed in. Plain words: what happened and what to do. */
+const NOT_SIGNED_IN = "No one is signed in on this connection, so nothing was done. Disconnect the app, connect it again and sign in.";
+
 /** The part of a handler's context that carries the verified token. */
 export type ContextWithAuth = { http?: { authInfo?: AuthInfo } };
 
@@ -55,7 +58,7 @@ export type ContextWithAuth = { http?: { authInfo?: AuthInfo } };
 export function requireTenant(ctx: ContextWithAuth): TenantContext {
   const parsed = TenantContextSchema.safeParse(ctx.http?.authInfo?.extra);
   if (!parsed.success) {
-    throw new Error("This request has no signed-in user. Reconnect the app and sign in.");
+    throw new Error(NOT_SIGNED_IN);
   }
   return parsed.data;
 }
@@ -76,7 +79,7 @@ export function runAsTenant<T>(tenant: TenantContext, run: () => T): T {
 export function currentTenant(): TenantContext {
   const tenant = tenantStorage.getStore();
   if (!tenant) {
-    throw new Error("This request has no signed-in user. Reconnect the app and sign in.");
+    throw new Error(NOT_SIGNED_IN);
   }
   return tenant;
 }

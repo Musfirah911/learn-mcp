@@ -116,8 +116,8 @@ describe("requireTenant", () => {
   });
 
   it("fails closed when a request has no tenant context, or half of one", () => {
-    expect(() => requireTenant({})).toThrow(/no signed-in user/);
+    expect(() => requireTenant({})).toThrow(/No one is signed in/);
     const half = { http: { authInfo: { token: "t", clientId: "c", scopes: [], extra: { orgId: "o1" } } } };
-    expect(() => requireTenant(half)).toThrow(/no signed-in user/);
+    expect(() => requireTenant(half)).toThrow(/No one is signed in/);
   });
 });

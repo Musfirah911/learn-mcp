@@ -50,6 +50,24 @@ ${body.html}
 const oauthQuery = location.search.slice(1);
 const showError = (message) => { document.getElementById("error").textContent = message; };
 
+// Better Auth's own error text can be technical, so a failed call is shown only as
+// one of these plain sentences, chosen by its error code or its HTTP status.
+const KNOWN_ERRORS = {
+  INVALID_EMAIL_OR_PASSWORD: "That email and password don't match an account. Check them and try again, or choose “Create account” if you're new.",
+  USER_ALREADY_EXISTS: "There is already an account with that email. Choose “Sign in” instead, or use a different email.",
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "There is already an account with that email. Choose “Sign in” instead, or use a different email.",
+  INVALID_EMAIL: "That doesn't look like an email address. Check it and try again.",
+  PASSWORD_TOO_SHORT: "That password is too short. Use at least 8 characters.",
+  PASSWORD_TOO_LONG: "That password is too long. Use a shorter one.",
+};
+function plainError(status, data) {
+  const known = KNOWN_ERRORS[(data && data.code) || ""];
+  if (known) return known;
+  if (status === 429) return "Too many tries in a short time. Wait a minute, then try again.";
+  if (status >= 500) return "Something went wrong on our side. Please try again in a moment.";
+  return "That didn't work. Please try again. If it keeps happening, go back to your AI app and start connecting again.";
+}
+
 // Calls Better Auth's JSON API with the session cookie, then follows its redirect.
 async function post(path, body) {
   const response = await fetch("/api/auth" + path, {
@@ -59,12 +77,13 @@ async function post(path, body) {
     body: JSON.stringify({ ...body, oauth_query: oauthQuery }),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || data.error_description || "Something went wrong. Try again.");
+  // raw keeps Better Auth's own text for the one place that has to recognise it; it is never shown.
+  if (!response.ok) throw Object.assign(new Error(plainError(response.status, data)), { raw: (data && data.message) || "" });
   return data;
 }
 function follow(data) {
   if (data && data.url) location.href = data.url;
-  else showError("Signed in, but the app didn't say where to go next. Start connecting again.");
+  else showError("You're signed in, but we couldn't tell where to send you next. Go back to your AI app and start connecting again.");
 }
 ${body.script}
 </script>
@@ -104,7 +123,7 @@ const PAGES: Record<PagePath, { title: string; html: string; script: string }> =
     script: `
 // The SSO callback sends failures back here with ?error=...
 const ssoError = new URLSearchParams(location.search).get("error");
-if (ssoError) showError("Company sign-in didn't finish (" + ssoError + "). Start connecting again from your AI app.");
+if (ssoError) showError("Company sign-in didn't finish, so you weren't signed in. Go back to your AI app and start connecting again. If it keeps happening, ask Stockroom support.");
 
 // oauth_query (added by post) carries the AI app's authorization through the
 // company's identity provider and back, so the flow resumes after it.
@@ -117,7 +136,7 @@ document.getElementById("sso-form").addEventListener("submit", async (event) => 
       callbackURL: "/sign-in",
       errorCallbackURL: "/sign-in",
     }));
-  } catch (e) { showError(e.message === "No provider found for the issuer" ? "Your company doesn't sign in to Stockroom this way. Use your email and password above." : e.message); }
+  } catch (e) { showError(e.raw === "No provider found for the issuer" ? "Your company doesn't sign in to Stockroom this way. Use your email and password above." : e.message); }
 });
 
 const values = () => ({
@@ -153,7 +172,7 @@ fetch("/api/auth/organization/list", { credentials: "same-origin" })
       select.append(option);
     }
   })
-  .catch(() => showError("Couldn't load your companies. Reload the page."));
+  .catch(() => showError("We couldn't load your companies, so you can't choose one yet. Reload this page. If it keeps happening, go back to your AI app and start connecting again."));
 document.getElementById("continue").addEventListener("click", async () => {
   try {
     await post("/organization/set-active", { organizationId: select.value });
@@ -223,7 +242,17 @@ async function api(path, body) {
     if (code === "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION") {
       throw new Error("This invitation is for a different email address. Sign out and sign in with the address it was sent to.");
     }
-    throw new Error((data && data.message) || "This invitation can't be used. It may have expired or been cancelled; ask your admin for a new one.");
+    if (code === "INVITATION_NOT_FOUND") {
+      throw new Error("This invitation has expired, was cancelled, or was already used. Ask your admin for a new one.");
+    }
+    if (code === "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION") {
+      throw new Error("You are already a member of this company. To use it from your AI app, disconnect and connect the app again.");
+    }
+    // Anything else on an invitation call: Better Auth's own text can be technical, so it is not shown.
+    if (path.startsWith("/organization/")) {
+      throw new Error("This invitation can't be used. It may have expired or been cancelled; ask your admin for a new one.");
+    }
+    throw new Error(plainError(response.status, data));
   }
   return data;
 }

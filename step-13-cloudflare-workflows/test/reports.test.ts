@@ -208,7 +208,7 @@ describe("a report is built from real sales, approved by an admin and published"
         expect(await statusOf(member, reportId)).toMatchObject({ state: "awaiting_approval" });
         const refused = await callToolAs(member.accessToken, "approve_report", { report_id: reportId });
         expect(refused.isError).toBe(true);
-        expect(text(refused)).toMatch(/^Forbidden \(403\)/);
+        expect(text(refused)).toMatch(/^Only a company admin can approve a report/);
         expect((await snapshot(orgId, reportId)).status).toBe("awaiting_approval");
 
         // An admin approves. The tool only sends the event: the Workflow publishes.
@@ -321,7 +321,7 @@ describe("a report nobody approves", () => {
 
         const approve = await callToolAs(user.accessToken, "approve_report", { report_id: reportId });
         expect(approve.isError).toBe(true);
-        expect(text(approve)).toMatch(/was expired/);
+        expect(text(approve)).toMatch(/expired because nobody approved it in time/);
       },
     );
   }, 240_000);
@@ -423,7 +423,9 @@ describe("a step that keeps failing", () => {
 
         const after = await snapshot(orgId, reportId);
         expect(after.status).toBe("failed");
-        expect(after.reason).toContain(`load-${YEAR}-03`);
+        // Says where it stopped in plain words (March of the report's year), not by the internal step name.
+        expect(after.reason).toContain(`March ${YEAR}`);
+        expect(after.reason).not.toContain(`load-${YEAR}-03`);
         expect(after.reason).not.toContain("ZZ-SECRET");
         expect(after.publishedAt).toBeNull();
 
@@ -554,7 +556,7 @@ describe("another company can't reach a report (checklist: tenant isolation)", (
         expect(real.isError, tool).toBe(true);
         expect(real.structuredContent, tool).toBeUndefined();
         sameAnswer(real, fake);
-        expect(text(real), tool).toMatch(/No report .* was found in your company/);
+        expect(text(real), tool).toMatch(/couldn't find that report in your company/);
       }
 
       // B's "latest report" is B's own, and B has none.

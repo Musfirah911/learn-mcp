@@ -1,14 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { errorCode, forTenant } from "../db/client";
-import { APPROVAL_EVENT, type ApprovalPayload } from "../reports/schema";
+import { APPROVAL_EVENT, type ApprovalPayload, STATUS_IN_WORDS } from "../reports/schema";
 import { findReport } from "../reports/store";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 
 const inputSchema = z.strictObject({
   report_id: z
-    .uuid({ error: "report_id must be the ID start_sales_report returned, such as 2f1d6f0a-52a5-4d0c-8a51-6f0c3f8f5b10." })
+    .uuid({ error: "That isn't a report we recognise. Use the report you just started or checked, or check your most recent report to find it." })
     .describe("The report's ID, from start_sales_report or get_report_status."),
 });
 
@@ -45,30 +45,30 @@ export function registerApproveReport(server: McpServer, env: Env): void {
       // D1 for this request. The job checks the approver's role again when it publishes.
       if (tenant.role !== "admin") {
         return toolError(
-          "Forbidden (403): only a company admin can approve a report, and you are a member. Nothing was approved. Ask an admin in your company to approve it.",
+          "Only a company admin can approve a report, and you are a regular member of this company. Nothing was approved. Ask an admin in your company to approve it.",
         );
       }
 
-      return withStorage("approve_report", "Nothing was approved; try again in a moment.", async () => {
+      return withStorage("approve_report", "Nothing was approved. Please try again in a moment.", async () => {
         // Found in the caller's own company first (another company's report and
         // one that doesn't exist look the same). Only then does the ID reach the
         // Workflow binding: instance IDs are global to the Worker.
         const found = await forTenant(env, tenant, (db) => findReport(db, tenant.orgId, report_id));
         if (!found) {
-          return toolError(`No report ${report_id} was found in your company. Check the ID with get_report_status.`);
+          return toolError(
+            "We couldn't find that report in your company, so nothing was approved. Check the report's progress to make sure you have the right one.",
+          );
         }
         if (found.status === "running") {
           return toolError(
-            `Report ${report_id} is still being built, so it can't be approved yet. Check get_report_status until the state is awaiting_approval, then approve it.`,
+            "That report is still being built, so it can't be approved yet. Check its progress again in a little while, and approve it once it is waiting for approval.",
           );
         }
         if (found.status === "published") {
-          return toolError(`Report ${report_id} was already published. There is nothing more to approve.`);
+          return toolError("That report was already published. There is nothing more to approve.");
         }
         if (found.status !== "awaiting_approval") {
-          return toolError(
-            `Report ${report_id} was ${found.status}, so it can't be approved. Start a new report with start_sales_report.`,
-          );
+          return toolError(`That report ${STATUS_IN_WORDS[found.status]}, so it can't be approved. Start a new report if you still need one.`);
         }
 
         // The approver is the verified caller, never a value from the tool's input.
@@ -78,7 +78,7 @@ export function registerApproveReport(server: McpServer, env: Env): void {
           await instance.sendEvent({ type: APPROVAL_EVENT, payload });
         } catch (error) {
           console.error(JSON.stringify({ tool: "approve_report", event: "send_event_failed", code: errorCode(error) }));
-          return toolError("The approval couldn't be delivered to the report's job, so nothing was approved. Try again in a moment.");
+          return toolError("The approval couldn't be passed on to the report because of a problem on our side, so nothing was approved. Please try again in a moment.");
         }
 
         return {

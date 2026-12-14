@@ -8,7 +8,7 @@ import { toolError, withStorage } from "./errors";
 
 const inputSchema = z.strictObject({
   report_id: z
-    .uuid({ error: "report_id must be the ID start_sales_report returned, such as 2f1d6f0a-52a5-4d0c-8a51-6f0c3f8f5b10." })
+    .uuid({ error: "That isn't a report we recognise. Use the report you just started, or leave it out to see your most recent report." })
     .optional()
     .describe("The report's ID, as returned by start_sales_report. Leave it out for the user's most recent report."),
 });
@@ -35,7 +35,7 @@ const outputSchema = z.object({
 type Status = z.infer<typeof outputSchema>;
 
 /** What the user is told when the job stopped without recording why. The raw error is never passed on. */
-const STOPPED_UNEXPECTEDLY = "The report's background job stopped unexpectedly, so it won't finish. Start a new report with start_sales_report.";
+const STOPPED_UNEXPECTEDLY = "The report stopped unexpectedly, so it won't be finished. Nothing was published. Start a new report.";
 
 const money = (n: number) => n.toFixed(2);
 
@@ -63,7 +63,8 @@ function describeStatus(s: Status): string {
     case "published":
       return [`${id} was published${s.published_at ? ` at ${s.published_at}` : ""}.`, ...(s.summary ? summaryLines(s.summary) : [])].join("\n");
     default:
-      return `${id} was ${s.state} at step ${s.step}: ${s.reason ?? "no reason was recorded."} Nothing was published.`;
+      // refused, failed or expired. The reason is already a full sentence in plain words; the state code and step name stay in the structured fields.
+      return `The ${s.year} report was stopped. ${s.reason ?? "No reason was recorded, but nothing was published."}`;
   }
 }
 
@@ -105,7 +106,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
       },
     },
     async ({ report_id }, tenant) =>
-      withStorage("get_report_status", "Nothing was changed; try again in a moment.", async () => {
+      withStorage("get_report_status", "Nothing was changed. Please try again in a moment.", async () => {
         // The company and user come from the verified context. Another
         // company's report and one that doesn't exist get the same answer, so
         // the tool can't be used to probe for IDs. The Workflow is asked about
@@ -115,8 +116,8 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
         if (!report) {
           return toolError(
             report_id
-              ? `No report ${report_id} was found in your company. Check the ID, or leave report_id out to see your most recent report.`
-              : "You haven't started a report yet. Start one with start_sales_report.",
+              ? "We couldn't find that report in your company. Check that you have the right one, or ask for your most recent report instead."
+              : "You haven't started a report yet. Ask for a year-end sales report to be started, then check on it here.",
           );
         }
 
