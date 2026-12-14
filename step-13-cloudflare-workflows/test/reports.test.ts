@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyDemoCompany } from "../db/seed";
 import { type Db } from "../src/db/client";
-import { APPROVAL_EVENT } from "../src/reports/schema";
+import { APPROVAL_EVENT, lastFullYear } from "../src/reports/schema";
 import { findReport, insertReport, loadMonth, readReport } from "../src/reports/store";
 import { asConnector, withOwnerDb } from "./db";
 import { type ToolResult, callToolAs, orgIdOf } from "./helpers";
@@ -293,6 +293,14 @@ describe("a report is built from real sales, approved by an admin and published"
 
 // ---------------------------------------------------------------------------
 
+describe("the last full year", () => {
+  it("is the year before the current one, in UTC", () => {
+    expect(lastFullYear(new Date("2026-12-14T12:00:00Z"))).toBe(2025);
+    expect(lastFullYear(new Date("2026-01-01T00:00:00Z"))).toBe(2025);
+    expect(lastFullYear(new Date("2025-12-31T23:59:59Z"))).toBe(2024);
+  });
+});
+
 describe("a report nobody approves", () => {
   it("expires with a reason, and can't be approved afterwards", async () => {
     const { user, orgId } = await adminWithCompany("report-expiry@example.com");
@@ -492,6 +500,19 @@ describe("start_sales_report", () => {
 
     vi.restoreAllMocks();
     expect(await statusOf(admin)).toMatchObject({ state: "failed", finished: true, reason: "The report could not be started. Start it again." });
+  });
+
+  it("covers the last full calendar year when no year is given, and hands that year to the Workflow", async () => {
+    // Nothing real starts: create is replaced, so the test sees the params the Workflow would get.
+    const create = vi.spyOn(testEnv.SALES_REPORT, "create").mockResolvedValue({} as never);
+    const expected = lastFullYear(new Date());
+    const result = await callToolAs(admin.accessToken, "start_sales_report", {});
+    // The demo company's orders are all in 2025. While that is the last full year the report starts with it;
+    // in a later year the company has no orders then, and the answer names the year it chose. Either way
+    // the default was applied, so a clock change can't make this test pass by accident.
+    const params = create.mock.calls[0]?.[0]?.params as { year?: number } | undefined;
+    const used = params?.year ?? Number(/no orders in (\d{4})/.exec(text(result))?.[1]);
+    expect(used).toBe(expected);
   });
 
   it("says so when there is no report to check", async () => {

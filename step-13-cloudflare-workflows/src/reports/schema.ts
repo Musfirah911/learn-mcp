@@ -11,7 +11,21 @@ import { TenantEnvelopeSchema } from "../tenant/keys";
 export const MIN_YEAR = 2000;
 export const MAX_YEAR = 2100;
 
-/** What a run is given when it starts: whose it is (the step 7 envelope) and the year. */
+/**
+ * The last full calendar year, in UTC: the year before the current one. It is
+ * the year a report covers when the caller names none.
+ *
+ * Only the code that STARTS a run calls this (start_sales_report), and it
+ * passes the result in the params. The Workflow never reads a clock to choose
+ * the year: its step names are built from the year ("load-2025-07"), so the
+ * year must be the same on every replay, and "now" changes at New Year.
+ */
+export const lastFullYear = (now: Date): number => now.getUTCFullYear() - 1;
+
+/**
+ * What a run is given when it starts: whose it is (the step 7 envelope) and the
+ * year, which every step name and query comes from.
+ */
 export const ReportParamsSchema = z.strictObject({
   tenant: TenantEnvelopeSchema,
   year: z.number().int().min(MIN_YEAR).max(MAX_YEAR),

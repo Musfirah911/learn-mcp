@@ -82,6 +82,8 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   async run(event: Readonly<WorkflowEvent<ReportParams>>, step: WorkflowStep): Promise<{ outcome: string }> {
     // The instance ID is the report's ID (start_sales_report created the row first).
     const reportId = event.instanceId;
+    // The year is whatever the params say, fixed when the run was started, so the step names built from it
+    // ("load-2025-07") are the same on every replay. Nothing here reads the clock to choose it.
     const { tenant, year } = ReportParamsSchema.parse(event.payload);
     const env = this.env;
 

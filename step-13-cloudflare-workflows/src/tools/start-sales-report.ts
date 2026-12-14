@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { errorCode, forTenant } from "../db/client";
-import { MAX_YEAR, MIN_YEAR } from "../reports/schema";
+import { MAX_YEAR, MIN_YEAR, lastFullYear } from "../reports/schema";
 import { insertReport, stopReport, yearHasOrders } from "../reports/store";
 import { tenantEnvelope } from "../tenant/keys";
 import { registerTenantTool } from "../tenant/tool";
@@ -13,7 +13,8 @@ const inputSchema = z.strictObject({
     .int({ error: "year must be a whole number, such as 2025." })
     .min(MIN_YEAR, { error: `year must be ${MIN_YEAR} or later, such as 2025.` })
     .max(MAX_YEAR, { error: `year must be ${MAX_YEAR} or earlier, such as 2025.` })
-    .describe("The calendar year to report on, such as 2025."),
+    .optional()
+    .describe("The calendar year to report on, such as 2025. Leave it out for the last full calendar year (the year before the current one)."),
 });
 
 const outputSchema = z.object({
@@ -29,7 +30,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
     {
       title: "Start a year-end sales report",
       description:
-        "Starts a background job that builds the user's company's sales report for one calendar year: totals by month, " +
+        "Starts a background job that builds the user's company's sales report for one calendar year (the last full year unless the user names another): totals by month, " +
         "and the top products and customers by revenue. It takes a few minutes, then WAITS for a company admin to approve it with approve_report " +
         "before it is published. It returns a report_id at once: the report is NOT ready yet. " +
         "Tell the user it has started, then call get_report_status with the report_id to see which step it is at, " +
@@ -47,7 +48,10 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
         openWorldHint: false,
       },
     },
-    async ({ year }, tenant) => {
+    async ({ year: requested }, tenant) => {
+      // The default is chosen here, once, and handed to the Workflow as a plain number: the Workflow's
+      // step names are built from the year, so it must not change during a run (see lastFullYear).
+      const year = requested ?? lastFullYear(new Date());
       const reportId = crypto.randomUUID();
 
       // 1. Check there is something to report, then record the run and commit.
@@ -55,7 +59,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
       try {
         if (!(await forTenant(env, tenant, (db) => yearHasOrders(db, tenant.orgId, year)))) {
           return toolError(
-            `Your company has no orders in ${year}, so there is nothing to report. Try another year; get_sales_summary grouped by month shows which months have sales.`,
+            `Your company has no orders in ${year}${requested === undefined ? " (the last full year, used because no year was given)" : ""}, so there is nothing to report. Try another year by passing year; get_sales_summary grouped by month shows which months have sales.`,
           );
         }
         await forTenant(env, tenant, (db) => insertReport(db, tenant.orgId, { reportId, createdBy: tenant.userId, year }));
