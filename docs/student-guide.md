@@ -118,7 +118,7 @@ This bootcamp is taught with the **Panaversity AI Learning Framework (PALF): Rea
 
 - **Read** the book at home, before class, for understanding.
 - **Build** the step in class and at home, in your own fork, for skill.
-- **Defend** your work, through project defences, AI-free challenges and grading against a public rubric, for proof.
+- **Defend** your work, through project defences, AI-free challenges and grading against a public rubric, for proof. Defend doesn't mean you wrote, or can recite, every line: it means you understand what you submit, checked it and take responsibility for it ([What Defend means](ai-learning-framework.md#what-defend-means)).
 
 That is why the classes follow the steps, not the book's chapters. The reading moves home, and class time goes to building, where the instructor helps most. Come to class having read, or you will spend it catching up instead of building. [The Panaversity AI Learning Framework](ai-learning-framework.md) explains each stage for this bootcamp.
 
