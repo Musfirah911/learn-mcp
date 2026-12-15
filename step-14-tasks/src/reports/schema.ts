@@ -100,3 +100,20 @@ export const ReportSummarySchema = z.object({
 });
 
 export type ReportSummary = z.infer<typeof ReportSummarySchema>;
+
+/** What a person is told when a run stopped without recording why. The raw error is never passed on. */
+export const STOPPED_UNEXPECTEDLY = "The report stopped unexpectedly, so it won't be finished. Nothing was published. Start a new report.";
+
+const usd = (n: number) => n.toFixed(2);
+
+/** The finished report as a few short lines, for get_report_status and a completed task's result. */
+export function summaryLines(s: ReportSummary): string[] {
+  const top = (label: string, rows: ReportSummary["top_products"]) =>
+    rows.length === 0 ? [] : [`${label}: ${rows.slice(0, 3).map((r) => `${r.name} (${usd(r.revenue)})`).join(", ")}`];
+  return [
+    `${s.year}: ${s.totals.orders} orders, ${s.totals.units} units, ${usd(s.totals.revenue)} USD.`,
+    ...top("Top products", s.top_products),
+    ...top("Top customers", s.top_customers),
+    ...(s.note ? [`Note: ${s.note}`] : []),
+  ];
+}

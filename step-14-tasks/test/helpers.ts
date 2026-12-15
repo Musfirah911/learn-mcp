@@ -43,6 +43,8 @@ export async function postRpc<T>(
   params: Record<string, unknown>,
   name?: string,
   accessToken?: string,
+  // What this request says the client can do, such as { extensions: { "io.modelcontextprotocol/tasks": {} } }.
+  clientCapabilities: Record<string, unknown> = {},
 ): Promise<{ status: number; body: { result?: T; error?: RpcError } }> {
   const token = accessToken ?? (await defaultAccessToken());
   const response = await exports.default!.fetch("http://localhost/mcp", {
@@ -68,7 +70,7 @@ export async function postRpc<T>(
         ...params,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
           "io.modelcontextprotocol/clientInfo": { name: "vitest", version: "0" },
         },
       },

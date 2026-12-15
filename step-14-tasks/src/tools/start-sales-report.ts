@@ -1,11 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { errorCode, forTenant } from "../db/client";
 import { MAX_YEAR, MIN_YEAR, lastFullYear } from "../reports/schema";
-import { insertReport, stopReport, yearHasOrders } from "../reports/store";
-import { tenantEnvelope } from "../tenant/keys";
+import { startReport } from "../reports/start";
 import { registerTenantTool } from "../tenant/tool";
-import { storageError, toolError } from "./errors";
 
 const inputSchema = z.strictObject({
   year: z
@@ -52,34 +49,12 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
       // The default is chosen here, once, and handed to the Workflow as a plain number: the Workflow's
       // step names are built from the year, so it must not change during a run (see lastFullYear).
       const year = requested ?? lastFullYear(new Date());
-      const reportId = crypto.randomUUID();
 
-      // 1. Check there is something to report, then record the run and commit.
-      // The Workflow's steps look the row up, so it must exist before they start.
-      try {
-        if (!(await forTenant(env, tenant, (db) => yearHasOrders(db, tenant.orgId, year)))) {
-          return toolError(
-            `Your company has no orders in ${year}${requested === undefined ? " (the last full year, used because no year was given)" : ""}, so there is nothing to report. Nothing was started. Choose a different year, or look at the sales by month to see which months have orders.`,
-          );
-        }
-        await forTenant(env, tenant, (db) => insertReport(db, tenant.orgId, { reportId, createdBy: tenant.userId, year }));
-      } catch (error) {
-        return storageError("start_sales_report", error, "Nothing was started. Please try again in a moment.");
-      }
-
-      // 2. Start the Workflow. Its instance ID is the report's ID. The company
-      // and user come from the verified context, through the tenant envelope,
-      // never from the tool's input.
-      try {
-        await env.SALES_REPORT.create({ id: reportId, params: { tenant: tenantEnvelope(tenant), year } });
-      } catch (error) {
-        // Mark the run failed so get_report_status doesn't show it running for ever.
-        console.error(JSON.stringify({ tool: "start_sales_report", event: "workflow_create_failed", code: errorCode(error) }));
-        await forTenant(env, tenant, (db) =>
-          stopReport(db, tenant.orgId, reportId, "failed", "The report could not be started. Start it again.", null),
-        ).catch(() => {});
-        return toolError("The report couldn't be started because of a problem on our side, so nothing is running. Please try again in a moment.");
-      }
+      // Checks there is something to report, records the run, then starts the
+      // Workflow, whose instance ID is the report's ID (src/reports/start.ts).
+      const started = await startReport(env, tenant, "start_sales_report", year, requested === undefined);
+      if (!started.ok) return started.error;
+      const { reportId } = started;
 
       const result = { report_id: reportId, year, status: "running" as const };
       return {

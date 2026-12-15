@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { REPORT_STATUSES, type ReportSummary, ReportSummarySchema } from "../reports/schema";
+import { REPORT_STATUSES, ReportSummarySchema, STOPPED_UNEXPECTEDLY, summaryLines } from "../reports/schema";
 import { readReport } from "../reports/store";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
@@ -33,22 +33,6 @@ const outputSchema = z.object({
 });
 
 type Status = z.infer<typeof outputSchema>;
-
-/** What the user is told when the job stopped without recording why. The raw error is never passed on. */
-const STOPPED_UNEXPECTEDLY = "The report stopped unexpectedly, so it won't be finished. Nothing was published. Start a new report.";
-
-const money = (n: number) => n.toFixed(2);
-
-function summaryLines(s: ReportSummary): string[] {
-  const top = (label: string, rows: ReportSummary["top_products"]) =>
-    rows.length === 0 ? [] : [`${label}: ${rows.slice(0, 3).map((r) => `${r.name} (${money(r.revenue)})`).join(", ")}`];
-  return [
-    `${s.year}: ${s.totals.orders} orders, ${s.totals.units} units, ${money(s.totals.revenue)} USD.`,
-    ...top("Top products", s.top_products),
-    ...top("Top customers", s.top_customers),
-    ...(s.note ? [`Note: ${s.note}`] : []),
-  ];
-}
 
 function describeStatus(s: Status): string {
   const id = `Report ${s.report_id} for ${s.year}`;

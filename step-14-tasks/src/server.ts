@@ -7,6 +7,8 @@ import { registerGetImportStatus } from "./tools/get-import-status";
 import { registerApproveReport } from "./tools/approve-report";
 import { registerGetReportStatus } from "./tools/get-report-status";
 import { registerStartSalesReport } from "./tools/start-sales-report";
+import { registerGenerateSalesReport } from "./tools/generate-sales-report";
+import { registerTaskHandlers } from "./tasks/handlers";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerAddToDraft } from "./tools/add-to-draft";
 import { registerViewDraft } from "./tools/view-draft";
@@ -92,6 +94,11 @@ export function createServer(): McpServer {
   registerStartSalesReport(server, env);
   registerGetReportStatus(server, env);
   registerApproveReport(server, env);
+
+  // Step 14: the same Workflow as an MCP task (Tasks extension). Clients without
+  // Tasks support get a report_id and keep using the step 13 tools above.
+  registerGenerateSalesReport(server, env);
+  registerTaskHandlers(server, env);
 
   // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
   skillsExtension.attach(server);
