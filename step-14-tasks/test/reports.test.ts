@@ -4,7 +4,16 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyDemoCompany } from "../db/seed";
 import { type Db } from "../src/db/client";
 import { APPROVAL_EVENT, lastFullYear } from "../src/reports/schema";
-import { findReport, insertReport, loadMonth, readReport } from "../src/reports/store";
+import {
+  buildSummary,
+  countOrdersInRange,
+  findReport,
+  insertReport,
+  loadMonth,
+  loadYearMonth,
+  rangeHasOrders,
+  readReport,
+} from "../src/reports/store";
 import { asConnector, withOwnerDb } from "./db";
 import { type ToolResult, callToolAs, orgIdOf } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
@@ -257,6 +266,54 @@ describe("a report is built from real sales, approved by an admin and published"
       expect(afterOne.filter((r) => r.kind === "month")).toHaveLength(1);
       expect(afterOne.some((r) => r.kind === "product")).toBe(true);
       expect(afterOne.some((r) => r.kind === "customer")).toBe(true);
+    });
+  });
+
+  it("a report over several years keeps each year's months apart, and adds them up like a single year", async () => {
+    const single = crypto.randomUUID();
+    const several = crypto.randomUUID();
+    await asConnector(orgId, async (db: Db) => {
+      await insertReport(db, orgId, { reportId: single, createdBy: admin.userId, year: YEAR });
+      await insertReport(db, orgId, { reportId: several, createdBy: admin.userId, year: YEAR - 1, endYear: YEAR });
+      const read = await readReport(db, orgId, admin.userId, several);
+      expect(read).toMatchObject({ year: YEAR - 1, endYear: YEAR });
+      expect(await findReport(db, orgId, several)).toMatchObject({ year: YEAR - 1, endYear: YEAR });
+      expect(await findReport(db, orgId, single)).toMatchObject({ year: YEAR, endYear: null });
+
+      // The same month of two years doesn't collide, and a month with no orders is a zero row.
+      const march = await loadMonth(db, orgId, single, YEAR, 3);
+      const first = await loadYearMonth(db, orgId, several, YEAR, 3);
+      const empty = await loadYearMonth(db, orgId, several, YEAR - 1, 3);
+      expect(first).toEqual(march);
+      expect(empty).toEqual({ orders: 0, units: 0, revenue: 0 });
+
+      // Adding a month twice writes the same rows.
+      const rows = async () =>
+        (await db.query(`SELECT year, month, kind, key FROM public.sales_report_year_lines WHERE report_id = $1 ORDER BY year, month, kind, key`, [several])).rows;
+      const afterOne = await rows();
+      expect(await loadYearMonth(db, orgId, several, YEAR, 3)).toEqual(first);
+      expect(await rows()).toEqual(afterOne);
+
+      // The summary names both years, labels each month with its own year, and matches the single-year figures for the month.
+      const summary = await buildSummary(db, orgId, several, YEAR - 1, null, YEAR);
+      expect(summary).toMatchObject({ year: YEAR - 1, end_year: YEAR });
+      expect(summary.by_month.map((m) => m.month)).toEqual([`${YEAR - 1}-03`, `${YEAR}-03`]);
+      expect(summary.totals).toEqual(march);
+      const oneYear = await buildSummary(db, orgId, single, YEAR, null);
+      expect(oneYear).not.toHaveProperty("end_year");
+      expect(oneYear.top_products).toEqual(summary.top_products);
+    });
+  });
+
+  it("counts the orders a report would cover, as a range of years", async () => {
+    await asConnector(orgId, async (db: Db) => {
+      const all = await countOrdersInRange(db, orgId, YEAR, YEAR);
+      expect(all).toBeGreaterThan(0);
+      // 2024 has none, so adding it changes nothing; the range ends at the end of its last year.
+      expect(await countOrdersInRange(db, orgId, YEAR - 1, YEAR)).toBe(all);
+      expect(await countOrdersInRange(db, orgId, YEAR - 5, YEAR - 1)).toBe(0);
+      expect(await rangeHasOrders(db, orgId, YEAR - 1, YEAR)).toBe(true);
+      expect(await rangeHasOrders(db, orgId, YEAR - 5, YEAR - 1)).toBe(false);
     });
   });
 

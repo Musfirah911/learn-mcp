@@ -52,7 +52,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
 
       // Checks there is something to report, records the run, then starts the
       // Workflow, whose instance ID is the report's ID (src/reports/start.ts).
-      const started = await startReport(env, tenant, "start_sales_report", year, requested === undefined);
+      const started = await startReport(env, tenant, "start_sales_report", { year, yearWasChosenForUser: requested === undefined });
       if (!started.ok) return started.error;
       const { reportId } = started;
 

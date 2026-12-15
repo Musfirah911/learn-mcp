@@ -1,8 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { REPORT_STATUSES, ReportSummarySchema, STOPPED_UNEXPECTEDLY, summaryLines } from "../reports/schema";
+import { REPORT_STATUSES, ReportSummarySchema, summaryLines, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
+import { type TaskState, instanceStatus, isOpen, taskState } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 
@@ -15,7 +16,8 @@ const inputSchema = z.strictObject({
 
 const outputSchema = z.object({
   report_id: z.string(),
-  year: z.number().int(),
+  year: z.number().int().describe("The first year of the report."),
+  end_year: z.number().int().nullable().describe("The last year of a report over several years, otherwise null."),
   started_at: z.string().describe("When the report was started, in UTC."),
   state: z
     .enum(REPORT_STATUSES)
@@ -34,11 +36,19 @@ const outputSchema = z.object({
 
 type Status = z.infer<typeof outputSchema>;
 
-function describeStatus(s: Status): string {
-  const id = `Report ${s.report_id} for ${s.year}`;
+/**
+ * The status as a few plain sentences. `task` is the same state a task shows
+ * (src/reports/tasks.ts), so a client without Tasks reads the same progress,
+ * and the same reasons for a cancelled or failed report, as one with them.
+ */
+function describeStatus(s: Status, task: TaskState): string {
+  const id = `Report ${s.report_id} for ${yearsLabel(s.year, s.end_year)}`;
   switch (s.state) {
     case "running":
-      return `${id} is still being built (at step ${s.step}). Check again in a little while.`;
+      if (task.status === "input_required") {
+        return `${id} has not started building. It is waiting for the person who started it to confirm that it should be built, in the app that started it. Check again after they have answered.`;
+      }
+      return `${id} is still being built. ${task.statusMessage} Check again in a little while.`;
     case "awaiting_approval":
       return [
         `${id} is built and is waiting for a company admin to approve it with approve_report. It is NOT published yet.`,
@@ -48,22 +58,7 @@ function describeStatus(s: Status): string {
       return [`${id} was published${s.published_at ? ` at ${s.published_at}` : ""}.`, ...(s.summary ? summaryLines(s.summary) : [])].join("\n");
     default:
       // refused, failed or expired. The reason is already a full sentence in plain words; the state code and step name stay in the structured fields.
-      return `The ${s.year} report was stopped. ${s.reason ?? "No reason was recorded, but nothing was published."}`;
-  }
-}
-
-/**
- * True if Workflows says the run's instance has stopped for good while Neon
- * still shows it as going: the run crashed in a way that left no record.
- * Any other answer, including the instance not being found (finished instances
- * are only kept for a few days), leaves Neon's answer as it is.
- */
-async function instanceStopped(env: Env, reportId: string): Promise<boolean> {
-  try {
-    const { status } = await (await env.SALES_REPORT.get(reportId)).status();
-    return status === "errored" || status === "terminated";
-  } catch {
-    return false;
+      return `The ${yearsLabel(s.year, s.end_year)} report was stopped. ${s.reason ?? "No reason was recorded, but nothing was published."}`;
   }
 }
 
@@ -75,7 +70,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
       title: "Check a sales report",
       description:
         "Reports where a sales report started with start_sales_report is: still being built (and at which step), built and waiting for an admin's approval, " +
-        "published, or stopped (refused, failed or expired) with the reason. Once the figures exist it includes them: the year's totals, each month, " +
+        "published, or stopped (cancelled, refused, failed or expired) with the reason. Once the figures exist it includes them: the totals, each month, " +
         "and the top products and customers. Figures shown while the state is awaiting_approval are not published yet. " +
         "Give the report_id, or leave it out for the user's most recent report. It shows reports in the user's own company only. " +
         "If finished is false, the report is still in progress in the background: tell the user, and check again later rather than calling in a loop. " +
@@ -105,21 +100,26 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
           );
         }
 
-        const open = report.status === "running" || report.status === "awaiting_approval";
-        const crashed = open && (await instanceStopped(env, report.reportId));
-        const state: Status["state"] = crashed ? "failed" : report.status;
+        // The same reading a task gets (src/reports/tasks.ts), so the progress and every reason match.
+        // A run that Neon shows as going, but Workflows says has crashed or was terminated, is
+        // reported as what it is: failed, or cancelled (stored as refused), with the same plain reason.
+        const open = isOpen(report);
+        const task = taskState(report, open ? await instanceStatus(env, report.reportId) : null);
+        const ended = open && (task.status === "failed" || task.status === "cancelled");
+        const state: Status["state"] = ended ? (task.status === "failed" ? "failed" : "refused") : report.status;
         const status: Status = {
           report_id: report.reportId,
           year: report.year,
+          end_year: report.endYear,
           started_at: report.startedAt,
           state,
           step: report.currentStep,
           finished: state !== "running" && state !== "awaiting_approval",
-          reason: crashed ? STOPPED_UNEXPECTEDLY : report.statusReason,
+          reason: ended ? task.statusMessage : report.statusReason,
           published_at: report.publishedAt,
           summary: report.summary,
         };
-        return { content: [{ type: "text" as const, text: describeStatus(status) }], structuredContent: status };
+        return { content: [{ type: "text" as const, text: describeStatus(status, task) }], structuredContent: status };
       }),
   );
 }

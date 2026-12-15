@@ -23,15 +23,41 @@ export const MAX_YEAR = 2100;
 export const lastFullYear = (now: Date): number => now.getUTCFullYear() - 1;
 
 /**
- * What a run is given when it starts: whose it is (the step 7 envelope) and the
- * year, which every step name and query comes from.
+ * The most years one report may cover. Every year adds twelve steps to the
+ * Workflow run, and a run may have 1,024 steps in all.
  */
-export const ReportParamsSchema = z.strictObject({
-  tenant: TenantEnvelopeSchema,
-  year: z.number().int().min(MIN_YEAR).max(MAX_YEAR),
-});
+export const MAX_REPORT_YEARS = 10;
+
+/**
+ * What a run is given when it starts: whose it is (the step 7 envelope) and the
+ * years, which every step name and query comes from.
+ *
+ *   year       the first (or only) year.
+ *   endYear    the last year of a report over several years. Absent for a
+ *              single year, which is every run steps 13 and earlier started.
+ *   confirmed  true when the person already said yes to the report's size
+ *              (a client without Tasks asks in the chat, before starting). Absent
+ *              or false: a report over several years waits for the answer.
+ */
+export const ReportParamsSchema = z
+  .strictObject({
+    tenant: TenantEnvelopeSchema,
+    year: z.number().int().min(MIN_YEAR).max(MAX_YEAR),
+    endYear: z.number().int().min(MIN_YEAR).max(MAX_YEAR).optional(),
+    confirmed: z.boolean().optional(),
+  })
+  .refine((p) => p.endYear === undefined || (p.endYear > p.year && p.endYear - p.year < MAX_REPORT_YEARS), {
+    message: "endYear must be after year, and the years must be fewer than MAX_REPORT_YEARS.",
+  });
 
 export type ReportParams = z.infer<typeof ReportParamsSchema>;
+
+/** The years a report covers, first to last. */
+export const reportYears = (year: number, endYear?: number | null): number[] =>
+  Array.from({ length: (endYear ?? year) - year + 1 }, (_, i) => year + i);
+
+/** "2025" for one year, "2023 to 2025" for several. */
+export const yearsLabel = (year: number, endYear?: number | null): string => (endYear ? `${year} to ${endYear}` : `${year}`);
 
 /**
  * The event approve_report sends to a run that is waiting. The type is the
@@ -43,6 +69,40 @@ export const APPROVAL_EVENT = "report-approval";
 export const ApprovalPayloadSchema = z.strictObject({ approverId: z.string().min(1) });
 
 export type ApprovalPayload = z.infer<typeof ApprovalPayloadSchema>;
+
+/**
+ * The event a task's answer (tasks/update) sends to a run that is asking
+ * whether to build a report over several years. It says who answered and for
+ * which company, taken from the verified token, so the run can check both
+ * again: nobody can name an answerer in a tool's or a task's input.
+ */
+export const CONFIRM_EVENT = "report-confirmation";
+
+export const ConfirmPayloadSchema = z.strictObject({
+  answeredBy: z.string().min(1),
+  answeredOrg: z.string().min(1),
+  accept: z.boolean(),
+});
+
+export type ConfirmPayload = z.infer<typeof ConfirmPayloadSchema>;
+
+/**
+ * The step name the row shows while the run waits for an answer. The wait
+ * itself is made of 15-minute chunks (CONFIRM_CHUNK), and after each one the
+ * run checks the starter is still a member of the company; CONFIRM_CHUNKS of
+ * them make the day the run waits in all.
+ */
+export const CONFIRM_STEP = "wait-for-confirmation";
+
+/**
+ * The step the row shows from the moment an answer is accepted until the run
+ * has checked it. tasks/update moves the row here (see claimConfirmation)
+ * before it sends the event, so the question isn't offered again, and a second
+ * answer can't overtake the first.
+ */
+export const CHECK_ANSWER_STEP = "check-answer";
+export const CONFIRM_CHUNK = "15 minutes";
+export const CONFIRM_CHUNKS = 96;
 
 /** How long a finished report waits for an approval before the run gives up. */
 export const APPROVAL_TIMEOUT = "3 days";
@@ -62,10 +122,21 @@ export const STATUS_IN_WORDS: Record<ReportStatus, string> = {
   running: "is still being built",
   awaiting_approval: "is built and waiting for an admin to approve it",
   published: "was already published",
-  refused: "was stopped because the person who started it, or the person who approved it, no longer had the right to publish it",
+  refused: "was cancelled, or stopped because the person who started it, or the person who approved it, no longer had the right to go on",
   failed: "stopped because of a problem and was never finished",
   expired: "expired because nobody approved it in time",
 };
+
+/**
+ * Why a run ended without a report, in words a person can act on. Each is also
+ * what a cancelled task shows as its status message.
+ */
+export const CANCELLED_BY_STARTER = "You cancelled this report, so nothing was built or published.";
+export const CANCELLED_BY_ADMIN = "A company admin cancelled this report, so nothing was built or published.";
+export const DECLINED = "You chose not to build this report, so nothing was built.";
+export const NOBODY_CONFIRMED = "Nobody confirmed the report within a day, so it was not built. Start a new report if it is still needed.";
+export const WRONG_ANSWERER =
+  "The report was cancelled because the answer didn't come from the person who started it, so nothing was built. Start a new report if it is still needed.";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -78,7 +149,11 @@ export function stageInWords(stage: string): string {
   const load = /^load-(\d{4})-(\d{2})$/.exec(stage);
   if (load) return `gathering the figures for ${MONTH_NAMES[Number(load[2]) - 1] ?? "one of the months"} ${load[1]}`;
   if (stage.startsWith("check-imports") || stage.startsWith("wait-for-imports")) return "checking for order imports still in progress";
-  if (stage === "compute-report") return "adding up the year's totals";
+  if (stage === "count-orders") return "counting the orders the report covers";
+  if (stage === CONFIRM_STEP) return "waiting for you to confirm the report";
+  if (stage.startsWith("check-member")) return "checking that the person who started the report is still a member of the company";
+  if (stage === CHECK_ANSWER_STEP) return "checking your confirmation";
+  if (stage === "compute-report") return "adding up the totals";
   if (stage === "wait-for-approval") return "waiting for approval";
   if (stage === "publish-report") return "publishing the report";
   return "building the report";
@@ -92,6 +167,8 @@ const lineSchema = z.object({ name: z.string(), orders: count, units: count, rev
 /** The finished report: a few KB however many orders the year had. */
 export const ReportSummarySchema = z.object({
   year: count,
+  // The last year of a report over several years; absent for a single year.
+  end_year: count.optional(),
   totals: z.object({ orders: count, units: count, revenue: money }),
   by_month: z.array(z.object({ month: z.string(), orders: count, units: count, revenue: money })),
   top_products: z.array(lineSchema),
@@ -111,7 +188,7 @@ export function summaryLines(s: ReportSummary): string[] {
   const top = (label: string, rows: ReportSummary["top_products"]) =>
     rows.length === 0 ? [] : [`${label}: ${rows.slice(0, 3).map((r) => `${r.name} (${usd(r.revenue)})`).join(", ")}`];
   return [
-    `${s.year}: ${s.totals.orders} orders, ${s.totals.units} units, ${usd(s.totals.revenue)} USD.`,
+    `${yearsLabel(s.year, s.end_year)}: ${s.totals.orders} orders, ${s.totals.units} units, ${usd(s.totals.revenue)} USD.`,
     ...top("Top products", s.top_products),
     ...top("Top customers", s.top_customers),
     ...(s.note ? [`Note: ${s.note}`] : []),

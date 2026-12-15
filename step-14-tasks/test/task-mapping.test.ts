@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { STOPPED_UNEXPECTEDLY } from "../src/reports/schema";
+import { CHECK_ANSWER_STEP, CONFIRM_STEP, STOPPED_UNEXPECTEDLY } from "../src/reports/schema";
 import type { ReportView } from "../src/reports/store";
-import { CANCELLED, POLL_WHILE_BUILDING_MS, POLL_WHILE_WAITING_MS, taskFields, taskState } from "../src/reports/tasks";
+import {
+  CANCELLED,
+  POLL_WHILE_ASKING_MS,
+  POLL_WHILE_BUILDING_MS,
+  POLL_WHILE_WAITING_MS,
+  confirmationKey,
+  isOpen,
+  loadOwnedReport,
+  taskFields,
+  taskState,
+  waitingForAnswer,
+} from "../src/reports/tasks";
 
 // The task status a client sees for every combination of the report's row and
 // the Workflow instance's status. Pure: no Workflow, no database.
@@ -10,6 +21,7 @@ const base: ReportView = {
   reportId: "8f0c3b52-2d4e-4f7a-9a51-0e6f4c1d2b3a",
   createdBy: "user-1",
   year: 2025,
+  endYear: null,
   status: "running",
   currentStep: "load-2025-03",
   statusReason: null,
@@ -95,6 +107,94 @@ describe("a run that broke", () => {
 
   it("is failed with a plain reason when it failed without recording why", () => {
     expect(taskState(report({ status: "failed" }), null)).toMatchObject({ status: "failed", statusMessage: STOPPED_UNEXPECTEDLY });
+  });
+});
+
+describe("a report over several years, asking before it builds", () => {
+  const asking = report({ year: 2023, endYear: 2025, currentStep: CONFIRM_STEP });
+
+  it("is input_required while the run waits, with one form that states the size and asks yes or no", () => {
+    const state = taskState(asking, "waiting", 12400);
+    expect(state.status).toBe("input_required");
+    if (state.status !== "input_required") return;
+    expect(state.pollIntervalMs).toBe(POLL_WHILE_ASKING_MS);
+    plain(state.statusMessage);
+
+    const [key, ...others] = Object.keys(state.inputRequests);
+    expect(others).toEqual([]);
+    expect(key).toBe(confirmationKey(asking.reportId));
+    const request = state.inputRequests[key!]!;
+    expect(request.method).toBe("elicitation/create");
+    expect(request.params.mode).toBe("form");
+    expect(request.params.message).toContain("2023 to 2025");
+    expect(request.params.message).toContain("12,400 orders");
+    expect(request.params.requestedSchema).toMatchObject({ properties: { confirm: { type: "boolean" } }, required: ["confirm"] });
+    plain(request.params.message);
+  });
+
+  it("still asks, without a number, when the orders couldn't be counted", () => {
+    const state = taskState(asking, "waiting", null);
+    expect(state.status).toBe("input_required");
+    if (state.status !== "input_required") return;
+    expect(state.inputRequests[confirmationKey(asking.reportId)]!.params.message).toContain("a large number of orders");
+  });
+
+  it.each(["running", "waiting", null] as const)("asks the same way whatever the instance says (%s): only the row decides", (instance) => {
+    expect(taskState(asking, instance, 5).status).toBe("input_required");
+  });
+
+  it("is working, and no longer asking, once an answer has been taken and is being checked", () => {
+    const answered = report({ ...asking, currentStep: CHECK_ANSWER_STEP });
+    const state = taskState(answered, "running", 5);
+    expect(state).toEqual({ status: "working", statusMessage: "Checking your confirmation.", pollIntervalMs: POLL_WHILE_BUILDING_MS });
+    expect(waitingForAnswer(answered)).toBe(false);
+  });
+
+  it("is only waiting for an answer while the row is running at the question", () => {
+    expect(waitingForAnswer(asking)).toBe(true);
+    expect(waitingForAnswer(report({ currentStep: "load-2025-03" }))).toBe(false);
+    expect(waitingForAnswer(report({ status: "refused", currentStep: CONFIRM_STEP }))).toBe(false);
+    expect(waitingForAnswer(report({ status: "awaiting_approval", currentStep: CONFIRM_STEP }))).toBe(false);
+  });
+
+  it("is failed, not asking, when the instance errored while the row still showed the question", () => {
+    expect(taskState(asking, "errored")).toMatchObject({ status: "failed", statusMessage: STOPPED_UNEXPECTEDLY });
+  });
+
+  it.each([
+    ["declined", "You chose not to build this report, so nothing was built."],
+    ["starter removed", "The report was cancelled because the person who started it is no longer a member of the company. Nothing was built."],
+    ["nobody answered", "Nobody confirmed the report within a day, so it was not built. Start a new report if it is still needed."],
+  ])("is cancelled with the plain reason when %s", (_why, reason) => {
+    for (const row of ["refused", "expired"] as const) {
+      expect(taskState(report({ ...asking, status: row, statusReason: reason }), "complete")).toEqual({ status: "cancelled", statusMessage: reason });
+    }
+    plain(reason);
+  });
+
+  it("is completed with a result that names the years", () => {
+    const done = report({ ...asking, status: "published", summary: { ...summary, year: 2023, end_year: 2025 }, publishedAt: "2026-12-15T11:00:00Z" });
+    const state = taskState(done, "complete");
+    expect(state.status).toBe("completed");
+    if (state.status !== "completed") return;
+    expect(state.result.structuredContent).toMatchObject({ year: 2023, end_year: 2025 });
+    expect(state.result.content[0]).toMatchObject({ text: expect.stringContaining("2023 to 2025") });
+  });
+});
+
+describe("who may do what with a task", () => {
+  it("knows which rows are still open", () => {
+    expect(isOpen(report({ status: "running" }))).toBe(true);
+    expect(isOpen(report({ status: "awaiting_approval" }))).toBe(true);
+    for (const status of ["published", "refused", "failed", "expired"] as const) expect(isOpen(report({ status }))).toBe(false);
+  });
+
+  it("looks nothing up for an ID that isn't a UUID, whoever asks", async () => {
+    // No database or Workflow is reachable here: a malformed ID must be refused before either.
+    const nobody = {} as never;
+    for (const access of ["manage", "answer"] as const) {
+      expect(await loadOwnedReport(nobody, nobody, "not-a-task-id", access)).toBeNull();
+    }
   });
 });
 

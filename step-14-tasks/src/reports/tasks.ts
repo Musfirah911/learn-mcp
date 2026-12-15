@@ -2,7 +2,7 @@ import { CLIENT_CAPABILITIES_META_KEY, type CallToolResult } from "@modelcontext
 import * as z from "zod";
 import { forTenant } from "../db/client";
 import type { TenantContext } from "../tenant/context";
-import { STOPPED_UNEXPECTEDLY, stageInWords, summaryLines } from "./schema";
+import { CONFIRM_STEP, STOPPED_UNEXPECTEDLY, stageInWords, summaryLines, yearsLabel } from "./schema";
 import { type ReportView, readReport } from "./store";
 
 /**
@@ -27,6 +27,7 @@ export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
 /** How often a client should ask while a report is being built, and while it waits for a person. */
 export const POLL_WHILE_BUILDING_MS = 5_000;
+export const POLL_WHILE_ASKING_MS = 15_000;
 export const POLL_WHILE_WAITING_MS = 60_000;
 
 /**
@@ -63,23 +64,76 @@ export function clientSupportsTasks(ctx: { mcpReq?: { envelope?: unknown } }): b
 }
 
 /**
- * The run behind a task ID, if the caller may see it, else null.
+ * What the caller wants to do with the task:
+ *   manage  look at it (tasks/get) or cancel it (tasks/cancel): the person who
+ *           started it, or the company's admin.
+ *   answer  answer its question (tasks/update): only the person who started
+ *           it. The question is theirs to decide, so an admin may not.
+ */
+export type TaskAccess = "manage" | "answer";
+
+/**
+ * The run behind a task ID, if the caller may do this to it, else null.
  *
  *   1. The ID must be a UUID.
  *   2. The row must be in the caller's company: readReport runs inside
  *      forTenant (row-level security) and filters by org_id itself.
- *   3. The caller must have started it, or be the company's admin.
+ *   3. The caller must have started it, or, for "manage" only, be the
+ *      company's admin. The role is the one re-read from D1 for this request.
  *
  * Every "no" is the same null, so callers answer them all with TASK_NOT_FOUND.
  * Only after this returns a run may the ID reach env.SALES_REPORT: instance
  * IDs are global to the Worker, so an unchecked ID must never get there.
  */
-export async function loadOwnedReport(env: Env, tenant: TenantContext, taskId: string): Promise<ReportView | null> {
+export async function loadOwnedReport(env: Env, tenant: TenantContext, taskId: string, access: TaskAccess): Promise<ReportView | null> {
   if (!z.uuid().safeParse(taskId).success) return null;
   const report = await forTenant(env, tenant, (db) => readReport(db, tenant.orgId, tenant.userId, taskId));
   if (!report) return null;
-  if (report.createdBy !== tenant.userId && tenant.role !== "admin") return null;
-  return report;
+  if (report.createdBy === tenant.userId) return report;
+  return access === "manage" && tenant.role === "admin" ? report : null;
+}
+
+/** True while the run's row says it is still going, so it can still be cancelled. */
+export const isOpen = (report: ReportView): boolean => report.status === "running" || report.status === "awaiting_approval";
+
+/**
+ * True while the run is asking its question and no answer has been taken.
+ * Decided from the row alone: the run writes CONFIRM_STEP when it starts to
+ * ask, and tasks/update moves the row on (claimConfirmation) as soon as it
+ * takes an answer, so a poll right after an answer is not offered the question
+ * again. The Workflow instance's own status can't say this: it reads "running"
+ * and "waiting" differently here and in production.
+ */
+export function waitingForAnswer(report: ReportView): boolean {
+  return report.status === "running" && report.currentStep === CONFIRM_STEP;
+}
+
+/** The key of the one question a report asks. Unique for the task's whole life, as the spec requires. */
+export const confirmationKey = (reportId: string): string => `confirm-${reportId}`;
+
+const wholeNumber = new Intl.NumberFormat("en-US");
+
+/**
+ * The question, as an elicitation form: how big the report is, and a yes or no.
+ * `orders` is counted when the question is read (an indexed count), never
+ * stored; null if the count couldn't be made, which the message says without a number.
+ */
+export function confirmationRequest(report: ReportView, orders: number | null) {
+  const size = orders === null ? "a large number of orders" : `${wholeNumber.format(orders)} orders`;
+  return {
+    method: "elicitation/create",
+    params: {
+      mode: "form",
+      message: `This report covers ${yearsLabel(report.year, report.endYear)}: ${size}. Build it? It takes a few minutes, and a company admin has to approve it before it is published.`,
+      requestedSchema: {
+        type: "object",
+        properties: {
+          confirm: { type: "boolean", title: "Build this report", description: "Yes builds the report. No cancels it, and nothing is built." },
+        },
+        required: ["confirm"],
+      },
+    },
+  };
 }
 
 /** The Workflow instance's status, or null if Workflows no longer has it (or can't be reached right now). */
@@ -94,6 +148,7 @@ export async function instanceStatus(env: Env, reportId: string): Promise<Instan
 /** A task's state, without the fields every task carries (ID, times, TTL). */
 export type TaskState =
   | { status: "working"; statusMessage: string; pollIntervalMs: number }
+  | { status: "input_required"; statusMessage: string; pollIntervalMs: number; inputRequests: Record<string, ReturnType<typeof confirmationRequest>> }
   | { status: "completed"; statusMessage: string; result: CallToolResult }
   | { status: "failed"; statusMessage: string; error: { code: number; message: string } }
   | { status: "cancelled"; statusMessage: string };
@@ -115,7 +170,7 @@ const failed = (reason: string): TaskState => ({
 /** The published report as a tool result: a few lines of text, and the figures as structured content. */
 function publishedResult(report: ReportView): CallToolResult {
   const lines = [
-    `Report ${report.reportId} for ${report.year} was published${report.publishedAt ? ` at ${report.publishedAt}` : ""}.`,
+    `Report ${report.reportId} for ${yearsLabel(report.year, report.endYear)} was published${report.publishedAt ? ` at ${report.publishedAt}` : ""}.`,
     ...(report.summary ? summaryLines(report.summary) : []),
   ];
   return {
@@ -123,6 +178,7 @@ function publishedResult(report: ReportView): CallToolResult {
     structuredContent: {
       report_id: report.reportId,
       year: report.year,
+      ...(report.endYear ? { end_year: report.endYear } : {}),
       published_at: report.publishedAt,
       summary: report.summary,
     },
@@ -137,8 +193,11 @@ function publishedResult(report: ReportView): CallToolResult {
  * CHECK has no `cancelled`, and only an additive migration is allowed), so
  * refused, and expired, read as `cancelled` here: a run that was stopped on
  * purpose, not one that broke.
+ *
+ * `orders` is the size of the report, for the question a run asks before
+ * it builds a report over several years (see confirmationRequest).
  */
-export function taskState(report: ReportView, instance: InstanceStatus["status"] | null): TaskState {
+export function taskState(report: ReportView, instance: InstanceStatus["status"] | null, orders: number | null = null): TaskState {
   // The instance was terminated: cancelled, with the row's reason if one was recorded first.
   if (instance === "terminated") {
     return { status: "cancelled", statusMessage: report.statusReason ?? CANCELLED };
@@ -157,6 +216,14 @@ export function taskState(report: ReportView, instance: InstanceStatus["status"]
       // The row says the run is still going. If Workflows says it has stopped
       // for good, it crashed without recording why.
       if (instance === "errored" || instance === "complete") return failed(STOPPED_UNEXPECTEDLY);
+      if (waitingForAnswer(report)) {
+        return {
+          status: "input_required",
+          statusMessage: "The report is waiting for you to confirm that it should be built.",
+          pollIntervalMs: POLL_WHILE_ASKING_MS,
+          inputRequests: { [confirmationKey(report.reportId)]: confirmationRequest(report, orders) },
+        };
+      }
       if (report.status === "awaiting_approval") {
         return {
           status: "working",
@@ -170,7 +237,7 @@ export function taskState(report: ReportView, instance: InstanceStatus["status"]
 
 /** The fields every task carries, around a TaskState. */
 export function taskFields(report: ReportView, state: TaskState, now: Date) {
-  const open = state.status === "working";
+  const open = state.status === "working" || state.status === "input_required";
   return {
     taskId: report.reportId,
     ...state,

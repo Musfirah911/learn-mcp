@@ -1,21 +1,29 @@
 import { type McpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { errorCode } from "../db/client";
+import { errorCode, forTenant } from "../db/client";
+import { CANCELLED_BY_ADMIN, CANCELLED_BY_STARTER, CONFIRM_EVENT, type ConfirmPayload } from "../reports/schema";
+import { claimConfirmation, countOrdersInRange, releaseConfirmation, stopReport } from "../reports/store";
 import {
   TASKS_EXTENSION,
   TASKS_NOT_DECLARED,
   TASK_NOT_FOUND,
+  type TaskAccess,
   clientSupportsTasks,
+  confirmationKey,
   instanceStatus,
+  isOpen,
   loadOwnedReport,
   taskFields,
   taskState,
+  waitingForAnswer,
 } from "../reports/tasks";
-import { requireTenant } from "../tenant/context";
+import type { ReportView } from "../reports/store";
+import { type TenantContext, requireTenant } from "../tenant/context";
 
 /**
  * The Tasks extension's methods (spec 2026-07-28), served by the same
- * per-request server as the tools.
+ * per-request server as the tools: tasks/get, tasks/update and tasks/cancel.
+ * The spec has no tasks/list and no tasks/result.
  *
  * The SDK has no Tasks runtime of its own (its task types are the older
  * 2025-11-25 vocabulary), and @modelcontextprotocol/ext-tasks only offers a
@@ -23,44 +31,166 @@ import { requireTenant } from "../tenant/context";
  * their own Zod schemas, and every answer is read fresh from the Workflow and
  * Neon (src/reports/tasks.ts). Nothing is stored between requests.
  *
- * Step 14 prompt 3 adds tasks/get. tasks/cancel and tasks/update come next.
+ * Every one of them starts the same way: the client must have declared the
+ * extension on this request, the caller's company, user and role come from the
+ * verified token (re-read from D1 now), and the task ID is looked up inside the
+ * caller's own company before it can reach the Workflow binding.
  */
 
 /** "This client didn't declare a capability the method needs" (spec: Missing Required Client Capability). */
 const MISSING_CLIENT_CAPABILITY = -32021;
 
-const GetTaskParams = z.looseObject({ taskId: z.string().max(200) });
+const TaskParams = z.looseObject({ taskId: z.string().max(200) });
+/** One answer to the elicitation form: accept (with the form's values), decline or cancel. */
+const ElicitationAnswer = z.looseObject({
+  action: z.enum(["accept", "decline", "cancel"]),
+  content: z.looseObject({ confirm: z.boolean().optional() }).optional(),
+});
 
 export function registerTaskHandlers(server: McpServer, env: Env): void {
   // Tell clients, in server/discover, that this server can hand out tasks.
   server.server.registerCapabilities({ extensions: { [TASKS_EXTENSION]: {} } });
 
-  server.server.setRequestHandler("tasks/get", { params: GetTaskParams }, async ({ taskId }, ctx) => {
-    if (!clientSupportsTasks(ctx)) {
-      throw new ProtocolError(MISSING_CLIENT_CAPABILITY, TASKS_NOT_DECLARED, {
-        requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
-      });
-    }
-    // The company, user and current role from the verified token, re-read from D1 for this request.
-    const tenant = requireTenant(ctx);
+  server.server.setRequestHandler("tasks/get", { params: TaskParams }, async ({ taskId }, ctx) => {
+    const tenant = tenantForTaskRequest(ctx);
     return logged("tasks/get", tenant, async () => {
-      let report;
-      try {
-        report = await loadOwnedReport(env, tenant, taskId);
-      } catch (error) {
-        console.error(JSON.stringify({ method: "tasks/get", event: "storage_error", code: errorCode(error) }));
-        throw new ProtocolError(
-          ProtocolErrorCode.InternalError,
-          "Something went wrong while checking on the report, so we couldn't say how it is going. Please try again in a moment.",
-        );
-      }
-      if (!report) throw new ProtocolError(ProtocolErrorCode.InvalidParams, TASK_NOT_FOUND);
-
+      const report = await ownedOrThrow(env, tenant, taskId, "manage", "tasks/get", CHECK_FAILED);
       // Only now, with the run found in the caller's own company, does the ID reach the Workflow binding.
-      const state = taskState(report, await instanceStatus(env, report.reportId));
-      return taskFields(report, state, new Date());
+      const instance = await instanceStatus(env, report.reportId);
+      // The size in the question is counted now, only while the question is open. If the count fails
+      // the question is still asked, without a number.
+      const orders = waitingForAnswer(report)
+        ? await forTenant(env, tenant, (db) => countOrdersInRange(db, tenant.orgId, report.year, report.endYear ?? report.year)).catch(() => null)
+        : null;
+      return taskFields(report, taskState(report, instance, orders), new Date());
     });
   });
+
+  server.server.setRequestHandler("tasks/update", { params: TaskParams }, async ({ taskId }, ctx) => {
+    const tenant = tenantForTaskRequest(ctx);
+    // The SDK lifts `inputResponses` out of the params before the handler runs (they are the same
+    // multi-round-trip field a retried tool call carries). They are keyed by the IDs of the questions
+    // the task asked, and come from the client: untrusted until read below.
+    const inputResponses = ctx.mcpReq.inputResponses;
+    return logged("tasks/update", tenant, async () => {
+      // Only the person who started the report may answer its question: not an admin, not a colleague.
+      const report = await ownedOrThrow(env, tenant, taskId, "answer", "tasks/update", ANSWER_FAILED);
+
+      // The spec says to ignore an answer to a question that isn't open (unknown, already
+      // answered, or the task isn't asking right now), and to acknowledge it all the same.
+      const accept = readAnswer(report, inputResponses);
+      if (accept === null) return {};
+      if (!waitingForAnswer(report)) return {};
+
+      // Take the question first, in one atomic UPDATE: the first answer wins, and the question isn't offered
+      // again while the run checks it. If the event can't be sent the question is put back.
+      let claimed: boolean;
+      try {
+        claimed = await forTenant(env, tenant, (db) => claimConfirmation(db, tenant.orgId, report.reportId));
+      } catch (error) {
+        console.error(JSON.stringify({ method: "tasks/update", event: "storage_error", code: errorCode(error) }));
+        throw new ProtocolError(ProtocolErrorCode.InternalError, ANSWER_FAILED);
+      }
+      if (!claimed) return {};
+
+      // The answerer and company are the verified caller's, never taken from the request. The run
+      // checks them again, and that the starter is still a member, when it wakes.
+      const payload: ConfirmPayload = { answeredBy: tenant.userId, answeredOrg: tenant.orgId, accept };
+      try {
+        await (await env.SALES_REPORT.get(report.reportId)).sendEvent({ type: CONFIRM_EVENT, payload });
+      } catch (error) {
+        console.error(JSON.stringify({ method: "tasks/update", event: "send_event_failed", code: errorCode(error) }));
+        await forTenant(env, tenant, (db) => releaseConfirmation(db, tenant.orgId, report.reportId)).catch(() => {});
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          "Your answer couldn't be passed on to the report because of a problem on our side, so nothing changed. Please answer again in a moment.",
+        );
+      }
+      return {};
+    });
+  });
+
+  server.server.setRequestHandler("tasks/cancel", { params: TaskParams }, async ({ taskId }, ctx) => {
+    const tenant = tenantForTaskRequest(ctx);
+    return logged("tasks/cancel", tenant, async () => {
+      // The person who started it, or a company admin.
+      const report = await ownedOrThrow(env, tenant, taskId, "manage", "tasks/cancel", CANCEL_FAILED);
+      // A task that has already ended is acknowledged, and nothing changes.
+      if (!isOpen(report)) return {};
+
+      // 1. The row first, with the reason, so every later step of the run stops by itself even if
+      //    the next action fails. stopReport changes only a run that is still going.
+      const reason = report.createdBy === tenant.userId ? CANCELLED_BY_STARTER : CANCELLED_BY_ADMIN;
+      try {
+        await forTenant(env, tenant, (db) => stopReport(db, tenant.orgId, report.reportId, "refused", reason, null));
+      } catch (error) {
+        console.error(JSON.stringify({ method: "tasks/cancel", event: "storage_error", code: errorCode(error) }));
+        throw new ProtocolError(ProtocolErrorCode.InternalError, CANCEL_FAILED);
+      }
+      // 2. Then the Workflow instance is terminated. If that fails the report is already cancelled in
+      //    the row, which is what the person sees; the run ends at its next step.
+      try {
+        await (await env.SALES_REPORT.get(report.reportId)).terminate();
+      } catch (error) {
+        console.error(JSON.stringify({ method: "tasks/cancel", event: "terminate_failed", code: errorCode(error) }));
+      }
+      return {};
+    });
+  });
+}
+
+const CHECK_FAILED =
+  "Something went wrong while checking on the report, so we couldn't say how it is going. Please try again in a moment.";
+const ANSWER_FAILED = "Something went wrong while checking on the report, so your answer wasn't passed on. Please answer again in a moment.";
+const CANCEL_FAILED = "Something went wrong while cancelling the report, so it may still be running. Please try cancelling again in a moment.";
+
+/**
+ * What every task method checks first: the client declared the extension on this
+ * request, and there is a verified caller (company, user and current role).
+ */
+function tenantForTaskRequest(ctx: Parameters<typeof clientSupportsTasks>[0] & Parameters<typeof requireTenant>[0]): TenantContext {
+  if (!clientSupportsTasks(ctx)) {
+    throw new ProtocolError(MISSING_CLIENT_CAPABILITY, TASKS_NOT_DECLARED, {
+      requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
+    });
+  }
+  return requireTenant(ctx);
+}
+
+/**
+ * The run behind the task ID, or the one reply for every ID the caller can't use:
+ * a made-up one, another company's, a colleague's, or (for answering) an
+ * admin's own view of someone else's. A storage problem is a different, honest reply.
+ */
+async function ownedOrThrow(
+  env: Env,
+  tenant: TenantContext,
+  taskId: string,
+  access: TaskAccess,
+  method: string,
+  storageMessage: string,
+): Promise<ReportView> {
+  let report: ReportView | null;
+  try {
+    report = await loadOwnedReport(env, tenant, taskId, access);
+  } catch (error) {
+    console.error(JSON.stringify({ method, event: "storage_error", code: errorCode(error) }));
+    throw new ProtocolError(ProtocolErrorCode.InternalError, storageMessage);
+  }
+  if (!report) throw new ProtocolError(ProtocolErrorCode.InvalidParams, TASK_NOT_FOUND);
+  return report;
+}
+
+/**
+ * The answer to this report's question: true to build it, false to cancel it, or
+ * null if there is nothing to act on (no answer to this task's question, or one
+ * we can't read: the question stays open).
+ */
+function readAnswer(report: ReportView, responses: Record<string, unknown> | undefined): boolean | null {
+  const answer = ElicitationAnswer.safeParse(responses?.[confirmationKey(report.reportId)]);
+  if (!answer.success) return null;
+  if (answer.data.action !== "accept") return false;
+  return answer.data.content?.confirm ?? null;
 }
 
 /**

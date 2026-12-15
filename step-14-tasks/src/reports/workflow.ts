@@ -7,17 +7,30 @@ import {
   APPROVAL_TIMEOUT,
   type ApprovalPayload,
   ApprovalPayloadSchema,
+  CHECK_ANSWER_STEP,
+  CONFIRM_CHUNK,
+  CONFIRM_CHUNKS,
+  CONFIRM_EVENT,
+  CONFIRM_STEP,
+  type ConfirmPayload,
+  ConfirmPayloadSchema,
+  DECLINED,
   IMPORT_CHECKS,
+  NOBODY_CONFIRMED,
   type ReportParams,
   ReportParamsSchema,
   type ReportStatus,
   STATUS_IN_WORDS,
+  WRONG_ANSWERER,
+  reportYears,
   stageInWords,
 } from "./schema";
 import {
   buildSummary,
+  countOrdersInRange,
   findReport,
   loadMonth,
+  loadYearMonth,
   publishReport,
   runningImports,
   saveSummary,
@@ -42,6 +55,14 @@ import {
  *   3. A step returns a few numbers, never the data. A saved result is capped
  *      at 1 MiB, so the data goes into Neon (sales_report_lines) and the next
  *      step reads it from there.
+ *
+ * A report over several years first asks. It counts the orders, then waits
+ * (step.waitForEvent) for the starter's answer, which tasks/update sends. The
+ * wait is made of 15-minute chunks, and after each chunk that ends with no
+ * answer the starter's membership is read again, so a user removed while the
+ * question is open ends the run within 15 minutes. The answer is checked again
+ * when it arrives: who sent it, for which company, and whether the starter is
+ * still a member. Nothing is built until all of that passes.
  *
  * Who it acts for: the params carry the step 7 tenant envelope. Every step
  * starts by re-reading the starter's membership from D1 (resolveForWork),
@@ -86,7 +107,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     const reportId = event.instanceId;
     // The year is whatever the params say, fixed when the run was started, so the step names built from it
     // ("load-2025-07") are the same on every replay. Nothing here reads the clock to choose it.
-    const { tenant, year } = ReportParamsSchema.parse(event.payload);
+    const { tenant, year, endYear, confirmed } = ReportParamsSchema.parse(event.payload);
     const env = this.env;
 
     // Where the run is, for the failure record. Only control flow assigns it,
@@ -100,7 +121,65 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { outcome: "refused" };
     };
 
+    // Before anything is built, a report over several years asks the person who started it. A
+    // single year, and a report the person already confirmed in the chat, go straight on.
+    const askFirst = async (last: number): Promise<{ outcome: string } | null> => {
+      stage = "count-orders";
+      const counted = await step.do("count-orders", DATA_STEP, () =>
+        inRun(env, tenant, reportId, "count-orders", ["running"], async (db) => {
+          const orders = await countOrdersInRange(db, tenant.orgId, year, last);
+          // From here until the answer, the row says the run is waiting for one: tasks/get shows input_required.
+          await setStep(db, tenant.orgId, reportId, CONFIRM_STEP);
+          return { orders };
+        }, BEFORE_BUILDING),
+      );
+      if (isStopped(counted)) return refuse(counted.stopped);
+
+      let answer: unknown = null;
+      for (let chunk = 1; chunk <= CONFIRM_CHUNKS; chunk++) {
+        stage = CONFIRM_STEP;
+        const heard = await step
+          .waitForEvent<ConfirmPayload>(`wait-for-confirmation-${chunk}`, { type: CONFIRM_EVENT, timeout: CONFIRM_CHUNK })
+          .catch(() => null);
+        if (heard) {
+          answer = heard.payload;
+          break;
+        }
+        // No answer in this chunk: is the person who started the report still a member?
+        const name = `check-member-${chunk}`;
+        stage = name;
+        const member = await step.do(name, DATA_STEP, () =>
+          inRun(env, tenant, reportId, name, ["running"], async (db) => {
+            await setStep(db, tenant.orgId, reportId, CONFIRM_STEP);
+            return { member: true };
+          }, BEFORE_BUILDING),
+        );
+        if (isStopped(member)) return refuse(member.stopped);
+      }
+      if (answer === null) {
+        stage = "record-unconfirmed";
+        await step.do("record-unconfirmed", DATA_STEP, () =>
+          recordStop(env, tenant, reportId, "expired", NOBODY_CONFIRMED, CONFIRM_STEP),
+        );
+        return { outcome: "expired" };
+      }
+
+      // The answer has arrived. In one step: the starter must still be a member (inRun reads D1 now),
+      // and the answer must come from that starter in that company, and say yes.
+      stage = CHECK_ANSWER_STEP;
+      const checked = await step.do(CHECK_ANSWER_STEP, DATA_STEP, () =>
+        inRun(env, tenant, reportId, CHECK_ANSWER_STEP, ["running"], async () => judgeAnswer(tenant, answer), BEFORE_BUILDING),
+      );
+      if (isStopped(checked)) return refuse(checked.stopped);
+      return null;
+    };
+
     try {
+      if (endYear !== undefined && !confirmed) {
+        const ended = await askFirst(endYear);
+        if (ended) return ended;
+      }
+
       // 1. Step 12's imports land in the background. Give any that are still
       // running a few minutes to finish, so their orders are in the report.
       // step.sleep is a durable pause: the run uses no CPU while it waits and
@@ -120,14 +199,19 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         await step.sleep(wait, "1 minute");
       }
 
-      // 2. One step per month: a page the Workflow can resume after.
-      for (let month = 1; month <= 12; month++) {
-        const name = `load-${year}-${pad(month)}`;
-        stage = name;
-        const loaded = await step.do(name, DATA_STEP, () =>
-          inRun(env, tenant, reportId, name, ["running"], (db) => loadMonth(db, tenant.orgId, reportId, year, month)),
-        );
-        if (isStopped(loaded)) return refuse(loaded.stopped);
+      // 2. One step per month: a page the Workflow can resume after. A report over several years
+      // writes to the ledger that has the year in its key; a single year keeps the original.
+      for (const y of reportYears(year, endYear)) {
+        for (let month = 1; month <= 12; month++) {
+          const name = `load-${y}-${pad(month)}`;
+          stage = name;
+          const loaded = await step.do(name, DATA_STEP, () =>
+            inRun(env, tenant, reportId, name, ["running"], (db) =>
+              endYear === undefined ? loadMonth(db, tenant.orgId, reportId, y, month) : loadYearMonth(db, tenant.orgId, reportId, y, month),
+            ),
+          );
+          if (isStopped(loaded)) return refuse(loaded.stopped);
+        }
       }
 
       // 3. Add the months up and save the finished report.
@@ -138,7 +222,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
           : null;
       const computed = await step.do("compute-report", DATA_STEP, () =>
         inRun(env, tenant, reportId, "compute-report", ["running", "awaiting_approval"], async (db) => {
-          const summary = await buildSummary(db, tenant.orgId, reportId, year, note);
+          const summary = await buildSummary(db, tenant.orgId, reportId, year, note, endYear);
           await saveSummary(db, tenant.orgId, reportId, summary);
           return { orders: summary.totals.orders, revenue: summary.totals.revenue };
         }),
@@ -235,9 +319,18 @@ async function inRun<T>(
   stepName: string,
   allowed: ReportStatus[],
   work: (db: Db) => Promise<T>,
+  when: When = DURING_BUILD,
 ): Promise<T | Stopped> {
-  return logged(tenant, reportId, stepName, () => inRunUnlogged(env, tenant, reportId, stepName, allowed, work));
+  return logged(tenant, reportId, stepName, () => inRunUnlogged(env, tenant, reportId, stepName, allowed, work, when));
 }
+
+/**
+ * Whether a stop happens while the run is still asking its question (nothing
+ * built yet) or while it builds, which changes what its message says was done.
+ */
+type When = { nothingDone: string; word: string };
+const DURING_BUILD: When = { nothingDone: "Nothing was published.", word: "stopped" };
+const BEFORE_BUILDING: When = { nothingDone: "Nothing was built.", word: "cancelled" };
 
 async function inRunUnlogged<T>(
   env: WorkflowEnv,
@@ -246,18 +339,17 @@ async function inRunUnlogged<T>(
   stepName: string,
   allowed: ReportStatus[],
   work: (db: Db) => Promise<T>,
+  when: When,
 ): Promise<T | Stopped> {
   const resolved = await resolveForWork(env, tenant);
   if ("refused" in resolved) {
     return {
-      stopped:
-        "The report was stopped because your company's data can't be reached right now, so it was not finished. Nothing was published. Start a new report later.",
+      stopped: `The report was ${when.word} because your company's data can't be reached right now, so it was not finished. ${when.nothingDone} Start a new report later.`,
     };
   }
   if (resolved.role === null) {
     return {
-      stopped:
-        "The report was stopped because the person who started it is no longer a member of the company, so it was not finished. Nothing was published. Ask a current member to start a new report if it is still needed.",
+      stopped: `The report was ${when.word} because the person who started it is no longer a member of the company, so it was not finished. ${when.nothingDone} Ask a current member to start a new report if it is still needed.`,
     };
   }
   return forTenant(env, resolved.company, async (db): Promise<T | Stopped> => {
@@ -266,16 +358,29 @@ async function inRunUnlogged<T>(
     // run started for a company that isn't the one the envelope names.
     if (!row || row.createdBy !== tenant.userId) {
       return {
-        stopped:
-          "The report was stopped because its records don't match the person and company it was started for. Nothing was published. Start a new report.",
+        stopped: `The report was ${when.word} because its records don't match the person and company it was started for. ${when.nothingDone} Start a new report.`,
       };
     }
     if (!allowed.includes(row.status)) {
-      return { stopped: `The report was stopped because it ${STATUS_IN_WORDS[row.status]}, so there was nothing more to do.` };
+      return { stopped: `The report was ${when.word} because it ${STATUS_IN_WORDS[row.status]}, so there was nothing more to do.` };
     }
     await setStep(db, tenant.orgId, reportId, stepName);
     return work(db);
   });
+}
+
+/**
+ * Judges the answer that woke the run: a Stopped carrying the reason when the
+ * run must not go on, { accepted: true } when it may. The
+ * answer is checked, not trusted: even though tasks/update only sends it for
+ * the starter, the run compares who and which company on its own.
+ */
+function judgeAnswer(tenant: TenantEnvelope, payload: unknown): Stopped | { accepted: true } {
+  const answer = ConfirmPayloadSchema.safeParse(payload);
+  if (!answer.success || answer.data.answeredBy !== tenant.userId || answer.data.answeredOrg !== tenant.orgId) {
+    return { stopped: WRONG_ANSWERER };
+  }
+  return answer.data.accept ? { accepted: true } : { stopped: DECLINED };
 }
 
 /**

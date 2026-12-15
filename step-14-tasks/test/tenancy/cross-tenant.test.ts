@@ -1,7 +1,10 @@
+import { type WorkflowIntrospector, introspectWorkflow } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, inject, it } from "vitest";
 import { copyDemoCompany } from "../../db/seed";
 import { type Db, forTenant, withClient } from "../../src/db/client";
+import { CONFIRM_STEP } from "../../src/reports/schema";
+import { TASKS_EXTENSION, TASK_NOT_FOUND, confirmationKey } from "../../src/reports/tasks";
 import { LIST_ORDERS_PAGE, SUMMARY_GROUPS } from "../../src/sales/orders";
 import { COMPARABLE_QUESTIONS, QUESTION_NAMES } from "../../src/sales/questions";
 import { TenantContextSchema } from "../../src/tenant/context";
@@ -756,4 +759,99 @@ describe("access after removal", () => {
       expect("token" in attempt, `pick ${pick}: ${JSON.stringify(attempt)}`).toBe(false);
     }
   });
+});
+
+// ------------------------------------------------------------ task IDs
+
+describe("task IDs: another company's, a colleague's, and a made-up one all get the same reply", () => {
+  type Modifier = Parameters<Parameters<WorkflowIntrospector["modifyAll"]>[0]>[0];
+  const TASKS = { extensions: { [TASKS_EXTENSION]: {} } };
+  const YES = { action: "accept", content: { confirm: true } };
+
+  /** A user in company A and in A only, with the role given, holding a token for A. */
+  async function joinA(email: string, role: "admin" | "member"): Promise<SignedInUser> {
+    const first = await signInWithOAuth(email);
+    await testEnv.AUTH_DB.batch([
+      testEnv.AUTH_DB.prepare(`DELETE FROM "member" WHERE "userId" = ?`).bind(first.userId),
+      testEnv.AUTH_DB
+        .prepare(`INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?, ?, ?, ?, ?)`)
+        .bind(crypto.randomUUID(), aOrg, first.userId, role, new Date().toISOString()),
+    ]);
+    return signInWithOAuth(email);
+  }
+
+  const call = (user: SignedInUser, method: "tasks/get" | "tasks/update" | "tasks/cancel", taskId: string) =>
+    postRpc<Record<string, unknown>>(
+      method,
+      method === "tasks/update" ? { taskId, inputResponses: { [confirmationKey(taskId)]: YES } } : { taskId },
+      taskId,
+      user.accessToken,
+      TASKS,
+    );
+
+  const rowOfRun = (reportId: string) =>
+    sharedOwner(async (db) => (await db.query<{ status: string; step: string }>(`SELECT status, current_step AS step FROM public.sales_reports WHERE report_id = $1`, [reportId])).rows[0]!);
+
+  it("never reveals or touches A's task, whoever asks, and an admin may look and cancel but not answer", async () => {
+    const starter = await joinA("tenancy-task-starter@example.com", "member");
+    const colleague = await joinA("tenancy-task-colleague@example.com", "member");
+
+    const introspector = await introspectWorkflow(testEnv.SALES_REPORT as Workflow);
+    try {
+      await introspector.modifyAll(async (m: Modifier) => {
+        await m.disableSleeps();
+        for (const year of [2025, 2026]) {
+          for (let month = 1; month <= 12; month++) {
+            await m.mockStepResult({ name: `load-${year}-${String(month).padStart(2, "0")}` }, { orders: 0, units: 0, revenue: 0 });
+          }
+        }
+      });
+
+      // A's starter begins a report over two years, which asks before it builds.
+      const { body } = await postRpc<{ taskId: string }>(
+        "tools/call",
+        { name: "generate_sales_report", arguments: { from_year: 2025, to_year: 2026 } },
+        "generate_sales_report",
+        starter.accessToken,
+        TASKS,
+      );
+      const taskId = body.result!.taskId;
+      expect(taskId).toBeDefined();
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const { body: got } = await call(starter, "tasks/get", taskId);
+        if ((got.result as { status?: string } | undefined)?.status === "input_required") break;
+        if (attempt === 79) throw new Error(`never asked: ${JSON.stringify(got)}`);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      expect(await rowOfRun(taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP });
+
+      // Company B, a colleague who didn't start it, and a made-up ID: one reply, for all three methods.
+      for (const method of ["tasks/get", "tasks/update", "tasks/cancel"] as const) {
+        const madeUp = await call(starter, method, crypto.randomUUID());
+        expect(madeUp.body.error, method).toMatchObject({ code: -32602, message: TASK_NOT_FOUND });
+        for (const [who, user] of [["B", b], ["a colleague", colleague]] as const) {
+          const refused = await call(user, method, taskId);
+          expect(refused.body.result, `${method} as ${who}`).toBeUndefined();
+          expect(refused.body.error, `${method} as ${who}`).toEqual(madeUp.body.error);
+          expect(leaked(refused.body, [...aSecrets(), taskId]), `${method} as ${who}`).toEqual([]);
+        }
+      }
+
+      // None of that touched A's run: it is still asking, and its instance is still alive.
+      expect(await rowOfRun(taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP });
+      expect((await (await testEnv.SALES_REPORT.get(taskId)).status()).status).not.toBe("terminated");
+      expect(((await call(starter, "tasks/get", taskId)).body.result as { status: string }).status).toBe("input_required");
+
+      // Positive controls: A's admin sees it, but can't answer for the starter, and can cancel it.
+      expect(((await call(a, "tasks/get", taskId)).body.result as { status: string }).status).toBe("input_required");
+      expect((await call(a, "tasks/update", taskId)).body.error).toMatchObject({ code: -32602, message: TASK_NOT_FOUND });
+      expect(await rowOfRun(taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP });
+      const cancelled = await call(a, "tasks/cancel", taskId);
+      expect(cancelled.body.error, JSON.stringify(cancelled.body.error)).toBeUndefined();
+      expect(await rowOfRun(taskId)).toMatchObject({ status: "refused" });
+      expect(((await call(starter, "tasks/get", taskId)).body.result as { status: string }).status).toBe("cancelled");
+    } finally {
+      await introspector.dispose();
+    }
+  }, 240_000);
 });
