@@ -44,6 +44,7 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "bulk_import_orders", args: { csv: "not,the,header" } },
   { name: "get_import_status", args: {} },
   { name: "start_sales_report", args: { year: 2025 } },
+  { name: "generate_sales_report", args: { from_year: 2025 } },
   { name: "get_report_status", args: {} },
   { name: "approve_report", args: { report_id: "2f1d6f0a-52a5-4d0c-8a51-6f0c3f8f5b10" } },
   { name: "open_order_form", args: {} },

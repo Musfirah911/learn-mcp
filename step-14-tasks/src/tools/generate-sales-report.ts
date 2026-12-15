@@ -4,6 +4,7 @@ import { MAX_REPORT_YEARS, MAX_YEAR, MIN_YEAR, lastFullYear, yearsLabel } from "
 import { measureReport, startReport } from "../reports/start";
 import { POLL_WHILE_BUILDING_MS, TASK_TTL_MS, clientSupportsTasks } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
+import { TASK_STATUS_URI } from "../widgets/resources";
 import { toolError } from "./errors";
 
 const year = (what: string) =>
@@ -72,6 +73,7 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
         "If the company has no orders in those years, nothing is started and the error says so.",
       inputSchema,
       outputSchema,
+      ui: { resourceUri: TASK_STATUS_URI },
       annotations: {
         // It only adds a report record and starts a job: nothing is changed or deleted. Not idempotent: two calls start two reports.
         readOnlyHint: false,

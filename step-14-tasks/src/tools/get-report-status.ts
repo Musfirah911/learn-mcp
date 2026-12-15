@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { REPORT_STATUSES, ReportSummarySchema, summaryLines, yearsLabel } from "../reports/schema";
+import { type ReportStatusResult, ReportStatusResultSchema, summaryLines, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
 import { type TaskState, instanceStatus, isOpen, taskState } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
+import { TASK_STATUS_URI } from "../widgets/resources";
 import { toolError, withStorage } from "./errors";
 
 const inputSchema = z.strictObject({
@@ -14,27 +15,7 @@ const inputSchema = z.strictObject({
     .describe("The report's ID, as returned by start_sales_report. Leave it out for the user's most recent report."),
 });
 
-const outputSchema = z.object({
-  report_id: z.string(),
-  year: z.number().int().describe("The first year of the report."),
-  end_year: z.number().int().nullable().describe("The last year of a report over several years, otherwise null."),
-  started_at: z.string().describe("When the report was started, in UTC."),
-  state: z
-    .enum(REPORT_STATUSES)
-    .describe(
-      "running: still being built. awaiting_approval: built, waiting for an admin to approve it; not published. published: approved and published. " +
-        "refused: stopped because the person who started or approved it lost the right. failed: a step kept failing. expired: nobody approved in time.",
-    ),
-  step: z.string().describe("The step the report is at, or was at when it stopped, such as load-2025-07."),
-  finished: z.boolean().describe("True when nothing more will happen to this report. If false, check again in a little while."),
-  reason: z.string().nullable().describe("Why the report was refused, failed or expired, otherwise null."),
-  published_at: z.string().nullable().describe("When the report was published, in UTC, otherwise null."),
-  summary: ReportSummarySchema.nullable().describe(
-    "The report's figures once it is built, otherwise null. While the state is awaiting_approval these are NOT published yet.",
-  ),
-});
-
-type Status = z.infer<typeof outputSchema>;
+type Status = ReportStatusResult;
 
 /**
  * The status as a few plain sentences. `task` is the same state a task shows
@@ -73,10 +54,12 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
         "published, or stopped (cancelled, refused, failed or expired) with the reason. Once the figures exist it includes them: the totals, each month, " +
         "and the top products and customers. Figures shown while the state is awaiting_approval are not published yet. " +
         "Give the report_id, or leave it out for the user's most recent report. It shows reports in the user's own company only. " +
+        "In apps that support it, the user sees this as a status card that refreshes itself until the report is finished, so there is no need to keep checking. " +
         "If finished is false, the report is still in progress in the background: tell the user, and check again later rather than calling in a loop. " +
         "A stopped report can't be restarted: the user starts a new one.",
       inputSchema,
-      outputSchema,
+      outputSchema: ReportStatusResultSchema,
+      ui: { resourceUri: TASK_STATUS_URI },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -118,6 +101,10 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
           reason: ended ? task.statusMessage : report.statusReason,
           published_at: report.publishedAt,
           summary: report.summary,
+          // The same words and pace a task shows, so the status card and a Tasks client agree.
+          task_status: task.status,
+          message: task.statusMessage,
+          poll_interval_ms: "pollIntervalMs" in task ? task.pollIntervalMs : null,
         };
         return { content: [{ type: "text" as const, text: describeStatus(status, task) }], structuredContent: status };
       }),

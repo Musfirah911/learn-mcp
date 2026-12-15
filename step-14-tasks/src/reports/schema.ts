@@ -178,6 +178,43 @@ export const ReportSummarySchema = z.object({
 
 export type ReportSummary = z.infer<typeof ReportSummarySchema>;
 
+/** The five states a task has, as the Tasks extension names them. */
+export const TASK_STATUSES = ["working", "input_required", "completed", "failed", "cancelled"] as const;
+
+/**
+ * What get_report_status returns. It lives here, not in the tool, so the
+ * TaskStatus widget imports its type (type-only: nothing of it reaches the
+ * widget bundle) and can't drift from what the tool sends.
+ */
+export const ReportStatusResultSchema = z.object({
+  report_id: z.string(),
+  year: count.describe("The first year of the report."),
+  end_year: count.nullable().describe("The last year of a report over several years, otherwise null."),
+  started_at: z.string().describe("When the report was started, in UTC."),
+  state: z
+    .enum(REPORT_STATUSES)
+    .describe(
+      "running: still being built. awaiting_approval: built, waiting for an admin to approve it; not published. published: approved and published. " +
+        "refused: stopped because the person who started or approved it lost the right. failed: a step kept failing. expired: nobody approved in time.",
+    ),
+  step: z.string().describe("The step the report is at, or was at when it stopped, such as load-2025-07."),
+  finished: z.boolean().describe("True when nothing more will happen to this report. If false, check again in a little while."),
+  reason: z.string().nullable().describe("Why the report was refused, failed or expired, otherwise null."),
+  published_at: z.string().nullable().describe("When the report was published, in UTC, otherwise null."),
+  summary: ReportSummarySchema.nullable().describe(
+    "The report's figures once it is built, otherwise null. While the state is awaiting_approval these are NOT published yet.",
+  ),
+  task_status: z
+    .enum(TASK_STATUSES)
+    .describe("The same status a task shows. input_required means the report is waiting for the person who started it to confirm that it should be built."),
+  message: z
+    .string()
+    .describe("One plain sentence: what the report is doing now, or why it stopped. Safe to read to the user as it stands."),
+  poll_interval_ms: count.nullable().describe("How long to wait before checking again, in milliseconds, or null once the report has finished."),
+});
+
+export type ReportStatusResult = z.infer<typeof ReportStatusResultSchema>;
+
 /** What a person is told when a run stopped without recording why. The raw error is never passed on. */
 export const STOPPED_UNEXPECTEDLY = "The report stopped unexpectedly, so it won't be finished. Nothing was published. Start a new report.";
 

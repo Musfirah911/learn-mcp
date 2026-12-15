@@ -48,6 +48,7 @@ describe("tool list", () => {
       "start_sales_report",
       "get_report_status",
       "approve_report",
+      "generate_sales_report",
     ]);
 
     // The writes and their hints; every other tool only reads.
@@ -74,6 +75,8 @@ describe("tool list", () => {
       bulk_import_orders: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       // Adds a report record and starts a job; the same call twice starts two reports.
       start_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // The same run as start_sales_report, started as a task; twice makes two reports.
+      generate_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       // Only sends an event; approving the same report twice publishes it once.
       approve_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     };
@@ -86,12 +89,13 @@ describe("tool list", () => {
     }
   });
 
-  it("offers exactly the three widget resources and no prompts", async () => {
+  it("offers exactly the four widget resources and no prompts", async () => {
     const { resources } = await rpc<{ resources: { uri: string; mimeType?: string }[] }>("resources/list", {});
     expect(resources.map((r) => r.uri).sort()).toEqual([
       "ui://stockroom/order-form.html",
       "ui://stockroom/orders-table.html",
       "ui://stockroom/sales-chart.html",
+      "ui://stockroom/task-status.html",
     ]);
     for (const r of resources) expect(r.mimeType, r.uri).toBe("text/html;profile=mcp-app");
 

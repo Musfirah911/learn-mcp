@@ -13,6 +13,7 @@ import { type SignedInUser, signInWithOAuth } from "./oauth";
 const ORDERS_TABLE = "ui://stockroom/orders-table.html";
 const SALES_CHART = "ui://stockroom/sales-chart.html";
 const ORDER_FORM = "ui://stockroom/order-form.html";
+const TASK_STATUS = "ui://stockroom/task-status.html";
 
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; _meta?: { ui?: { resourceUri?: string }; "ui/resourceUri"?: string } };
 type Resource = { uri: string; mimeType?: string };
@@ -135,5 +136,44 @@ describe("SalesChart and OrderForm widgets", () => {
     expect(after).toBe(before + 1);
     const theirs = await call<OrderPage>(stranger, "list_orders", { limit: 5 });
     expect(theirs.structuredContent!.orders).toEqual([]);
+  });
+});
+
+describe("TaskStatus widget", () => {
+  it("is the widget for generate_sales_report and get_report_status, and no other tool", async () => {
+    const { tools } = await rpc<{ tools: Tool[] }>("tools/list", {});
+    for (const name of ["generate_sales_report", "get_report_status"]) {
+      const tool = tools.find((t) => t.name === name);
+      expect(tool?._meta?.ui?.resourceUri, name).toBe(TASK_STATUS);
+      expect(tool?._meta?.["ui/resourceUri"], name).toBe(TASK_STATUS);
+    }
+    // approve_report stays a plain tool: approving is a decision made in the chat, not a button.
+    expect(tools.find((t) => t.name === "approve_report")?._meta?.ui).toBeUndefined();
+    expect(tools.find((t) => t.name === "get_report_status")?.annotations?.readOnlyHint).toBe(true);
+  });
+
+  it("serves a self-contained page that has a plain-words state for every way a report can go", async () => {
+    const { resources } = await rpc<{ resources: Resource[] }>("resources/list", {});
+    expect(resources.find((r) => r.uri === TASK_STATUS)?.mimeType).toBe("text/html;profile=mcp-app");
+
+    const { contents } = await rpc<Read>("resources/read", { uri: TASK_STATUS }, TASK_STATUS);
+    const html = contents[0]?.text ?? "";
+    expect(contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
+    expect(html).toMatch(/^<!doctype html>/i);
+    expect(html).not.toMatch(/<script[^>]*\ssrc=/i);
+    expect(html).not.toMatch(/<link[^>]*rel=["']?stylesheet/i);
+    for (const heading of [
+      "Building the report",
+      "Waiting for your confirmation",
+      "Built, waiting for approval",
+      "Report published",
+      "Report cancelled",
+      "Report stopped",
+      "Needs your OK first",
+    ]) {
+      expect(html, heading).toContain(heading);
+    }
+    // Static file: the same for every company, with no report data baked in.
+    expect(html).not.toContain("SO-2025-");
   });
 });

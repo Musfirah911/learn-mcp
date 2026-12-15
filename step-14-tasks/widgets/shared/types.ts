@@ -16,3 +16,15 @@ export type SalesSummaryResult = SalesSummary & {
 export function textOf(result: { content?: { type: string; text?: string }[] }): string {
   return (result.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n").trim();
 }
+
+// get_report_status's structuredContent: the schema lives with the tool's other report code.
+export type { ReportStatusResult, ReportSummary } from "../../src/reports/schema.ts";
+
+/** generate_sales_report's structuredContent: a report that has started, or one that needs a yes first. */
+export type ReportStarted = {
+  report_id?: string;
+  year: number;
+  end_year: number | null;
+  status: "running" | "needs_confirmation";
+  orders?: number;
+};

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 const root = new URL("../widgets/", import.meta.url);
-const widgets = ["orders-table", "sales-chart", "order-form"];
+const widgets = ["orders-table", "sales-chart", "order-form", "task-status"];
 
 rmSync(new URL("dist/", root), { recursive: true, force: true });
 
