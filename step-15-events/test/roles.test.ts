@@ -13,6 +13,7 @@ const TENANT_TABLES = [
   "public.company_playbook", // migration 0012
   "public.company_settings", // migration 0009
   "public.customers",
+  "public.events", // migration 0016
   "public.import_rows", // migration 0013
   "public.imports", // migration 0013
   "public.order_items",
@@ -37,6 +38,9 @@ const EXPECTED_GRANTS = [
   "public.company_playbook SELECT", // plus INSERT and UPDATE on named columns only, checked below (migration 0012)
   "public.company_settings SELECT", // plus UPDATE on four columns only, checked below
   "public.customers SELECT",
+  "public.events DELETE", // the clean-up deletes old events (migration 0016)
+  "public.events INSERT", // plus UPDATE on published_at only, checked below
+  "public.events SELECT",
   "public.import_rows INSERT", // a finished row is written once, never changed (migration 0013)
   "public.import_rows SELECT",
   "public.imports INSERT", // plus UPDATE on status and status_reason only (migration 0013)
@@ -189,6 +193,25 @@ describe("the connector role", () => {
     await expect(
       asConnector("org-x", (db) => db.query(`UPDATE public.sales_reports SET created_by = 'someone' WHERE org_id = 'org-x'`)),
     ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("may mark an event published and delete old ones, and may not change anything else about one (migration 0016)", async () => {
+    const { rows } = await withOwnerDb((db) =>
+      db.query<{ column: string }>(
+        `SELECT a.attname AS column
+         FROM pg_attribute a
+         WHERE a.attrelid = 'public.events'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+           AND has_column_privilege($1, a.attrelid, a.attnum, 'UPDATE')
+         ORDER BY 1`,
+        [CONNECTOR],
+      ),
+    );
+    expect(rows.map((r) => r.column)).toEqual(["published_at"]);
+    for (const column of ["org_id", "event_id", "data", "created_by"]) {
+      await expect(
+        asConnector("org-x", (db) => db.query(`UPDATE public.events SET ${column} = ${column} WHERE org_id = 'org-x'`)),
+      ).rejects.toMatchObject({ code: "42501" });
+    }
   });
 
   it("can't create a table in either schema", async () => {
