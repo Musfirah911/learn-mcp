@@ -3,7 +3,7 @@ import * as z from "zod";
 import { forTenant } from "../db/client";
 import { type ReportStatusResult, ReportStatusResultSchema, summaryLines, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
-import { type TaskState, instanceStatus, isOpen, taskState } from "../reports/tasks";
+import { type TaskState, reportStatusOf } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
 import { TASK_STATUS_URI } from "../widgets/resources";
 import { toolError, withStorage } from "./errors";
@@ -84,28 +84,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
         }
 
         // The same reading a task gets (src/reports/tasks.ts), so the progress and every reason match.
-        // A run that Neon shows as going, but Workflows says has crashed or was terminated, is
-        // reported as what it is: failed, or cancelled (stored as refused), with the same plain reason.
-        const open = isOpen(report);
-        const task = taskState(report, open ? await instanceStatus(env, report.reportId) : null);
-        const ended = open && (task.status === "failed" || task.status === "cancelled");
-        const state: Status["state"] = ended ? (task.status === "failed" ? "failed" : "refused") : report.status;
-        const status: Status = {
-          report_id: report.reportId,
-          year: report.year,
-          end_year: report.endYear,
-          started_at: report.startedAt,
-          state,
-          step: report.currentStep,
-          finished: state !== "running" && state !== "awaiting_approval",
-          reason: ended ? task.statusMessage : report.statusReason,
-          published_at: report.publishedAt,
-          summary: report.summary,
-          // The same words and pace a task shows, so the status card and a Tasks client agree.
-          task_status: task.status,
-          message: task.statusMessage,
-          poll_interval_ms: "pollIntervalMs" in task ? task.pollIntervalMs : null,
-        };
+        const { status, task } = await reportStatusOf(env, report);
         return { content: [{ type: "text" as const, text: describeStatus(status, task) }], structuredContent: status };
       }),
   );

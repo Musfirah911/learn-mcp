@@ -140,9 +140,9 @@ describe("SalesChart and OrderForm widgets", () => {
 });
 
 describe("TaskStatus widget", () => {
-  it("is the widget for generate_sales_report and get_report_status, and no other tool", async () => {
+  it("is the widget for generate_sales_report, get_report_status and cancel_sales_report, and no other tool", async () => {
     const { tools } = await rpc<{ tools: Tool[] }>("tools/list", {});
-    for (const name of ["generate_sales_report", "get_report_status"]) {
+    for (const name of ["generate_sales_report", "get_report_status", "cancel_sales_report"]) {
       const tool = tools.find((t) => t.name === name);
       expect(tool?._meta?.ui?.resourceUri, name).toBe(TASK_STATUS);
       expect(tool?._meta?.["ui/resourceUri"], name).toBe(TASK_STATUS);

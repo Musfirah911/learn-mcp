@@ -665,3 +665,97 @@ describe("a client without Tasks support asks in the chat instead", () => {
     plain(text(long));
   });
 });
+
+// cancel_sales_report: the fallback for tasks/cancel, for a client (Claude, ChatGPT today) that can't
+// declare the Tasks extension. The same rule as tasks/cancel, so these tests call the tool without
+// declaring Tasks, and use tasks/get and the row only to check what it did.
+describe("cancel_sales_report", () => {
+  let admin: SignedInUser;
+  let starter: SignedInUser;
+  let colleague: SignedInUser;
+  let outsider: SignedInUser;
+  let orgId: string;
+
+  beforeAll(async () => {
+    ({ user: admin, orgId } = await adminWithCompany("cancel-admin@example.com"));
+    starter = await joinAs("cancel-starter@example.com", orgId, "member");
+    colleague = await joinAs("cancel-colleague@example.com", orgId, "member");
+    outsider = await signInWithOAuth("cancel-outsider@example.com");
+  });
+
+  const cancelReport = (user: SignedInUser, reportId: string) => callToolAs(user.accessToken, "cancel_sales_report", { report_id: reportId });
+
+  it("lets the starter cancel while the report asks for a yes: the row, the Workflow and the task agree, and a second cancel just says so", async () => {
+    await withTask(starter, skipTwoYears, async ({ taskId }) => {
+      await waitForTask(starter, taskId, "input_required");
+
+      const result = await cancelReport(starter, taskId);
+      expect(result.isError, text(result)).toBeFalsy();
+      // The status card's shape: the widget shows "Report cancelled" from it.
+      expect(result.structuredContent).toMatchObject({
+        report_id: taskId,
+        state: "refused",
+        finished: true,
+        task_status: "cancelled",
+        reason: CANCELLED_BY_STARTER,
+      });
+      expect(text(result)).toContain(CANCELLED_BY_STARTER);
+      plain(text(result));
+
+      expect((await (await testEnv.SALES_REPORT.get(taskId)).status()).status).toBe("terminated");
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "refused", reason: CANCELLED_BY_STARTER });
+      expect(await taskOf(starter, taskId)).toMatchObject({ status: "cancelled", statusMessage: CANCELLED_BY_STARTER });
+
+      // Cancelling an ended report is not an error: it says so, in plain words, and the first reason stays.
+      const again = await cancelReport(starter, taskId);
+      expect(again.isError, text(again)).toBeFalsy();
+      expect(text(again)).toContain("nothing to cancel");
+      expect(text(again)).toContain(CANCELLED_BY_STARTER);
+      plain(text(again));
+      expect(again.structuredContent).toMatchObject({ report_id: taskId, finished: true, task_status: "cancelled" });
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "refused", reason: CANCELLED_BY_STARTER });
+    }, TWO_YEARS);
+  }, 240_000);
+
+  it("lets a company admin cancel a colleague's report that is waiting for approval, with the admin's reason", async () => {
+    await withTask(starter, skipLoads, async ({ taskId, instance }) => {
+      // A single year builds at once and waits for approval: cancel it there.
+      await instance.waitForStepResult({ name: "compute-report" });
+      expect((await taskOf(admin, taskId)).status).toBe("working");
+
+      const result = await cancelReport(admin, taskId);
+      expect(result.isError, text(result)).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({ report_id: taskId, state: "refused", finished: true, reason: CANCELLED_BY_ADMIN });
+      expect(text(result)).toContain(CANCELLED_BY_ADMIN);
+      plain(text(result));
+
+      expect((await (await testEnv.SALES_REPORT.get(taskId)).status()).status).toBe("terminated");
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "refused", reason: CANCELLED_BY_ADMIN });
+      expect(await taskOf(starter, taskId)).toMatchObject({ status: "cancelled", statusMessage: CANCELLED_BY_ADMIN });
+      // A cancelled report can't be approved.
+      const approve = await callToolAs(admin.accessToken, "approve_report", { report_id: taskId });
+      expect(approve.isError).toBe(true);
+    });
+  }, 240_000);
+
+  it("answers another company, and a colleague who didn't start it, exactly as it answers a made-up ID, and the run goes on", async () => {
+    await withTask(starter, skipTwoYears, async ({ taskId }) => {
+      await waitForTask(starter, taskId, "input_required");
+
+      const madeUp = await cancelReport(starter, crypto.randomUUID());
+      expect(madeUp.isError).toBe(true);
+      expect(text(madeUp)).toBe(TASK_NOT_FOUND);
+      for (const [who, user] of [["another company", outsider], ["a colleague", colleague]] as const) {
+        const refused = await cancelReport(user, taskId);
+        expect(refused.isError, who).toBe(true);
+        expect(refused.structuredContent, who).toBeUndefined();
+        expect(text(refused), who).toBe(TASK_NOT_FOUND);
+      }
+
+      // Nothing was touched: the run is still asking, and its Workflow was never terminated.
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP });
+      expect((await (await testEnv.SALES_REPORT.get(taskId)).status()).status).not.toBe("terminated");
+      expect((await taskOf(starter, taskId)).status).toBe("input_required");
+    }, TWO_YEARS);
+  }, 240_000);
+});

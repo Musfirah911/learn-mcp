@@ -49,6 +49,7 @@ describe("tool list", () => {
       "get_report_status",
       "approve_report",
       "generate_sales_report",
+      "cancel_sales_report",
     ]);
 
     // The writes and their hints; every other tool only reads.
@@ -77,6 +78,8 @@ describe("tool list", () => {
       start_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       // The same run as start_sales_report, started as a task; twice makes two reports.
       generate_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      // Stops a report for good; cancelling it again changes nothing more.
+      cancel_sales_report: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Only sends an event; approving the same report twice publishes it once.
       approve_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     };

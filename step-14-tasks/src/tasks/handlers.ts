@@ -1,17 +1,18 @@
 import { type McpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { errorCode, forTenant } from "../db/client";
-import { CANCELLED_BY_ADMIN, CANCELLED_BY_STARTER, CONFIRM_EVENT, type ConfirmPayload } from "../reports/schema";
-import { claimConfirmation, countOrdersInRange, releaseConfirmation, stopReport } from "../reports/store";
+import { CONFIRM_EVENT, type ConfirmPayload } from "../reports/schema";
+import { claimConfirmation, countOrdersInRange, releaseConfirmation } from "../reports/store";
 import {
+  CANCEL_FAILED,
   TASKS_EXTENSION,
   TASKS_NOT_DECLARED,
   TASK_NOT_FOUND,
   type TaskAccess,
+  cancelOpenReport,
   clientSupportsTasks,
   confirmationKey,
   instanceStatus,
-  isOpen,
   loadOwnedReport,
   taskFields,
   taskState,
@@ -115,24 +116,12 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
     return logged("tasks/cancel", tenant, async () => {
       // The person who started it, or a company admin.
       const report = await ownedOrThrow(env, tenant, taskId, "manage", "tasks/cancel", CANCEL_FAILED);
-      // A task that has already ended is acknowledged, and nothing changes.
-      if (!isOpen(report)) return {};
-
-      // 1. The row first, with the reason, so every later step of the run stops by itself even if
-      //    the next action fails. stopReport changes only a run that is still going.
-      const reason = report.createdBy === tenant.userId ? CANCELLED_BY_STARTER : CANCELLED_BY_ADMIN;
+      // The same rule as the cancel_sales_report tool. A task that has already ended is acknowledged, and nothing changes.
       try {
-        await forTenant(env, tenant, (db) => stopReport(db, tenant.orgId, report.reportId, "refused", reason, null));
+        await cancelOpenReport(env, tenant, report, { method: "tasks/cancel" });
       } catch (error) {
         console.error(JSON.stringify({ method: "tasks/cancel", event: "storage_error", code: errorCode(error) }));
         throw new ProtocolError(ProtocolErrorCode.InternalError, CANCEL_FAILED);
-      }
-      // 2. Then the Workflow instance is terminated. If that fails the report is already cancelled in
-      //    the row, which is what the person sees; the run ends at its next step.
-      try {
-        await (await env.SALES_REPORT.get(report.reportId)).terminate();
-      } catch (error) {
-        console.error(JSON.stringify({ method: "tasks/cancel", event: "terminate_failed", code: errorCode(error) }));
       }
       return {};
     });
@@ -142,7 +131,6 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
 const CHECK_FAILED =
   "Something went wrong while checking on the report, so we couldn't say how it is going. Please try again in a moment.";
 const ANSWER_FAILED = "Something went wrong while checking on the report, so your answer wasn't passed on. Please answer again in a moment.";
-const CANCEL_FAILED = "Something went wrong while cancelling the report, so it may still be running. Please try cancelling again in a moment.";
 
 /**
  * What every task method checks first: the client declared the extension on this

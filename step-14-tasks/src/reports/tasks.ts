@@ -1,9 +1,18 @@
 import { CLIENT_CAPABILITIES_META_KEY, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { forTenant } from "../db/client";
+import { errorCode, forTenant } from "../db/client";
 import type { TenantContext } from "../tenant/context";
-import { CONFIRM_STEP, STOPPED_UNEXPECTEDLY, stageInWords, summaryLines, yearsLabel } from "./schema";
-import { type ReportView, readReport } from "./store";
+import {
+  CANCELLED_BY_ADMIN,
+  CANCELLED_BY_STARTER,
+  CONFIRM_STEP,
+  type ReportStatusResult,
+  STOPPED_UNEXPECTEDLY,
+  stageInWords,
+  summaryLines,
+  yearsLabel,
+} from "./schema";
+import { type ReportView, readReport, stopReport } from "./store";
 
 /**
  * A sales report seen as an MCP task (the Tasks extension, spec 2026-07-28).
@@ -96,6 +105,35 @@ export async function loadOwnedReport(env: Env, tenant: TenantContext, taskId: s
 /** True while the run's row says it is still going, so it can still be cancelled. */
 export const isOpen = (report: ReportView): boolean => report.status === "running" || report.status === "awaiting_approval";
 
+/** Said when the row couldn't be updated, so nothing was cancelled and the run may still be going. */
+export const CANCEL_FAILED = "Something went wrong while cancelling the report, so it may still be running. Please try cancelling again in a moment.";
+
+/**
+ * Stops a run that is still going: the one rule behind tasks/cancel and the
+ * cancel_sales_report tool. The caller has already found the run with
+ * loadOwnedReport(..., "manage"), so only the starter or a company admin gets here.
+ * Returns false, changing nothing, when the run had already ended.
+ *
+ *   1. The row first, with the reason, so every later step of the run stops by itself even if
+ *      the next action fails. stopReport changes only a run that is still going. A failure here
+ *      is thrown: nothing was cancelled.
+ *   2. Then the Workflow instance is terminated. If that fails the report is already cancelled in
+ *      the row, which is what the person sees; the run ends at its next step. Only logged.
+ *
+ * `logAs` names the caller in the log line ({ method } or { tool }), never the report's data.
+ */
+export async function cancelOpenReport(env: Env, tenant: TenantContext, report: ReportView, logAs: Record<string, string>): Promise<boolean> {
+  if (!isOpen(report)) return false;
+  const reason = report.createdBy === tenant.userId ? CANCELLED_BY_STARTER : CANCELLED_BY_ADMIN;
+  await forTenant(env, tenant, (db) => stopReport(db, tenant.orgId, report.reportId, "refused", reason, null));
+  try {
+    await (await env.SALES_REPORT.get(report.reportId)).terminate();
+  } catch (error) {
+    console.error(JSON.stringify({ ...logAs, event: "terminate_failed", code: errorCode(error) }));
+  }
+  return true;
+}
+
 /**
  * True while the run is asking its question and no answer has been taken.
  * Decided from the row alone: the run writes CONFIRM_STEP when it starts to
@@ -143,6 +181,37 @@ export async function instanceStatus(env: Env, reportId: string): Promise<Instan
   } catch {
     return null;
   }
+}
+
+/**
+ * A run as get_report_status and cancel_sales_report report it: the same reading a
+ * task gets, so the progress and every reason match. A run that Neon shows as going,
+ * but Workflows says has crashed or was terminated, is reported as what it is:
+ * failed, or cancelled (stored as refused), with the same plain reason.
+ * Only call it for a run already found in the caller's own company.
+ */
+export async function reportStatusOf(env: Env, report: ReportView): Promise<{ status: ReportStatusResult; task: TaskState }> {
+  const open = isOpen(report);
+  const task = taskState(report, open ? await instanceStatus(env, report.reportId) : null);
+  const ended = open && (task.status === "failed" || task.status === "cancelled");
+  const state: ReportStatusResult["state"] = ended ? (task.status === "failed" ? "failed" : "refused") : report.status;
+  const status: ReportStatusResult = {
+    report_id: report.reportId,
+    year: report.year,
+    end_year: report.endYear,
+    started_at: report.startedAt,
+    state,
+    step: report.currentStep,
+    finished: state !== "running" && state !== "awaiting_approval",
+    reason: ended ? task.statusMessage : report.statusReason,
+    published_at: report.publishedAt,
+    summary: report.summary,
+    // The same words and pace a task shows, so the status card and a Tasks client agree.
+    task_status: task.status,
+    message: task.statusMessage,
+    poll_interval_ms: "pollIntervalMs" in task ? task.pollIntervalMs : null,
+  };
+  return { status, task };
 }
 
 /** A task's state, without the fields every task carries (ID, times, TTL). */

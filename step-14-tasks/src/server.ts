@@ -8,6 +8,7 @@ import { registerApproveReport } from "./tools/approve-report";
 import { registerGetReportStatus } from "./tools/get-report-status";
 import { registerStartSalesReport } from "./tools/start-sales-report";
 import { registerGenerateSalesReport } from "./tools/generate-sales-report";
+import { registerCancelSalesReport } from "./tools/cancel-sales-report";
 import { registerTaskHandlers } from "./tasks/handlers";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerAddToDraft } from "./tools/add-to-draft";
@@ -96,8 +97,10 @@ export function createServer(): McpServer {
   registerApproveReport(server, env);
 
   // Step 14: the same Workflow as an MCP task (Tasks extension). Clients without
-  // Tasks support get a report_id and keep using the step 13 tools above.
+  // Tasks support get a report_id and keep using the step 13 tools above, plus
+  // cancel_sales_report, the fallback for tasks/cancel.
   registerGenerateSalesReport(server, env);
+  registerCancelSalesReport(server, env);
   registerTaskHandlers(server, env);
 
   // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
