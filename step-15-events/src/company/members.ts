@@ -149,7 +149,8 @@ export async function inviteMember(
 // ---------------------------------------------------------------- remove
 
 export type RemoveOutcome =
-  | { ok: true; name: string; email: string; role: Role; cancelledInvitations: number }
+  /** userId is for our own clean-up (step 15). The tool doesn't show it. */
+  | { ok: true; userId: string; name: string; email: string; role: Role; cancelledInvitations: number }
   | { ok: false; reason: "not_found" | "self" | "owner" };
 
 /**
@@ -182,6 +183,7 @@ export async function removeMember(env: MembersEnv, tenant: TenantContext, email
 
   return {
     ok: true,
+    userId: member.userId,
     name: member.user.name,
     email: member.user.email,
     role: toRole(String(member.role)),

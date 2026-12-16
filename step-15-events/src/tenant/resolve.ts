@@ -1,7 +1,9 @@
 import { ORG_CLAIM } from "../auth/auth";
+import * as z from "zod";
 import { type DbEnv, readTenantCatalog } from "../db/client";
 import { type Role, type TenantContext, TenantContextSchema } from "./context";
-import { type EnterpriseBinding, isEnterpriseBinding } from "./databases";
+import { ENTERPRISE_BINDINGS, type EnterpriseBinding, isEnterpriseBinding } from "./databases";
+import { placementKey } from "./keys";
 
 /** Why a request gets no tenant context. The guard turns each into a 403. */
 export type TenantRefusal = "no_company_claim" | "not_a_member" | "not_onboarded" | "misconfigured";
@@ -26,10 +28,15 @@ export type ResolveEnv = { AUTH_DB: D1Database } & Pick<DbEnv, "HYPERDRIVE">;
  *     refused (fail closed, lesson 19.11), and so is one whose row names a
  *     binding that isn't on the fixed list,
  *   - requestId ties this request's log lines together.
+ *
+ * `placementCache` is for events/stream only (step 15), which reconnects every
+ * few minutes and must not keep Neon awake: tier and dbBinding then come from a
+ * copy in KV, at most an hour old. The role is never cached.
  */
 export async function resolveTenant(
   env: ResolveEnv,
   claims: Record<string, unknown>,
+  placementCache?: KVNamespace,
 ): Promise<TenantContext | { refused: TenantRefusal }> {
   const userId = claims.sub;
   const orgId = claims[ORG_CLAIM];
@@ -40,7 +47,7 @@ export async function resolveTenant(
   const role = await currentRole(env.AUTH_DB, userId, orgId);
   if (!role) return { refused: "not_a_member" };
 
-  const placement = await placementOf(env, orgId);
+  const placement = placementCache ? await cachedPlacementOf(env, orgId, placementCache) : await placementOf(env, orgId);
   if ("refused" in placement) return placement;
 
   return TenantContextSchema.parse({
@@ -88,6 +95,43 @@ async function placementOf(env: ResolveEnv, orgId: string): Promise<Placement | 
   // The company only, never the row: an operator must fix the catalog.
   console.error(JSON.stringify({ event: "tenant_catalog_invalid", orgId }));
   return { refused: "misconfigured" };
+}
+
+const PLACEMENT_TTL_SECONDS = 60 * 60;
+const CachedPlacementSchema = z.union([
+  z.object({ orgId: z.string(), tier: z.literal("shared"), dbBinding: z.null() }),
+  z.object({ orgId: z.string(), tier: z.literal("enterprise"), dbBinding: z.enum(ENTERPRISE_BINDINGS) }),
+]);
+
+/**
+ * placementOf, from KV when there is a copy. Only a good answer is kept, and a
+ * copy is used only if it carries this company's own ID. KV being down means a
+ * normal read, never a guess.
+ */
+async function cachedPlacementOf(env: ResolveEnv, orgId: string, cache: KVNamespace): Promise<Placement | { refused: TenantRefusal }> {
+  const key = placementKey(orgId);
+  const hit = CachedPlacementSchema.safeParse(await cache.get(key, "json").catch(() => null));
+  if (hit.success && hit.data.orgId === orgId) {
+    const { orgId: _orgId, ...placement } = hit.data;
+    return placement;
+  }
+  const placement = await placementOf(env, orgId);
+  if (!("refused" in placement)) {
+    await cache.put(key, JSON.stringify({ orgId, ...placement }), { expirationTtl: PLACEMENT_TTL_SECONDS }).catch(() => {});
+  }
+  return placement;
+}
+
+/**
+ * The user IDs of everyone in the company right now, for handing out an event.
+ * Only for background work: orgId comes from a tenant envelope.
+ */
+export async function currentMembers(db: D1Database, orgId: string, limit: number): Promise<string[]> {
+  const { results } = await db
+    .prepare(`SELECT "userId" FROM "member" WHERE "organizationId" = ? ORDER BY "createdAt", "userId" LIMIT ?`)
+    .bind(orgId, limit)
+    .all<{ userId: string }>();
+  return results.map((row) => row.userId);
 }
 
 /** The company a piece of background work is for, and what its starter may do now. */

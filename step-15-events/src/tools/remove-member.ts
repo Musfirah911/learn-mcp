@@ -1,6 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { waitUntil } from "cloudflare:workers";
 import { removeMember } from "../company/members";
+import { errorCode } from "../db/client";
+import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 
@@ -62,6 +65,15 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
           };
           return toolError(reasons[outcome.reason]);
         }
+
+        // Step 15: end their updates and live connections now. In the background,
+        // because it may tell a slow address. If it fails, the check before
+        // every delivery still stops them.
+        waitUntil(
+          dropSubscriber(tenant.orgId, outcome.userId).catch((error: unknown) => {
+            console.error(JSON.stringify({ event: "drop_subscriptions_failed", requestId: tenant.requestId, code: errorCode(error) }));
+          }),
+        );
 
         const text =
           `Removed ${outcome.name} <${outcome.email}> (${outcome.role}) from your company. Their next request is refused.` +

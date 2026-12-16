@@ -4,7 +4,7 @@ import { runAsTenant } from "../tenant/context";
 import { type ResolveEnv, type TenantRefusal, resolveTenant } from "../tenant/resolve";
 import { type AuthEnv, createAuth, mcpResource } from "./auth";
 
-type GuardEnv = AuthEnv & ResolveEnv;
+type GuardEnv = AuthEnv & ResolveEnv & { SETTINGS_CACHE: KVNamespace };
 
 /**
  * Lets a request through to /mcp only with a valid access token.
@@ -19,18 +19,22 @@ type GuardEnv = AuthEnv & ResolveEnv;
  * context (company, user, current role, tier and a request ID). It re-checks
  * membership on every request, so a removed or demoted user loses access on
  * their next call even though their token is still valid.
+ *
+ * `cachedPlacement` is true only for events/stream (index.ts): where the
+ * company's data lives may then come from KV. Membership never does.
  */
 export function guardMcp(
   env: GuardEnv,
   request: Request,
   serve: (request: Request, authInfo: AuthInfo) => Promise<Response>,
+  { cachedPlacement = false } = {},
 ): Promise<Response> {
   const resource = mcpResource(env);
 
   const protectedHandler = requireMcpAuth(
     createAuth(env),
     async (req, claims) => {
-      const tenant = await resolveTenant(env, claims);
+      const tenant = await resolveTenant(env, claims, cachedPlacement ? env.SETTINGS_CACHE : undefined);
       if ("refused" in tenant) return forbidden(REFUSALS[tenant.refused]);
 
       const authInfo: AuthInfo = {

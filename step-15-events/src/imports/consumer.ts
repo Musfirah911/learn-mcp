@@ -1,4 +1,5 @@
 import { type DbEnv, errorCode, forTenant } from "../db/client";
+import { type PublishEnv, publishEvents, recordTargetReached } from "../events/emit";
 import { type ResolveEnv, type WorkTenant, resolveForWork } from "../tenant/resolve";
 import { importRows } from "./rows";
 import { IMPORT_DLQ, type ImportMessage, ImportMessageSchema } from "./schema";
@@ -30,7 +31,7 @@ import { findImport, finishedRows, lockImport, recordRows, stopImport } from "./
  * message delivered again finds its rows in the ledger and skips them.
  */
 
-export type ConsumerEnv = DbEnv & ResolveEnv;
+export type ConsumerEnv = DbEnv & ResolveEnv & PublishEnv;
 
 /** What the consumer needs from a queue message. The real Message has more. */
 export type QueueMessage = { body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void };
@@ -86,7 +87,7 @@ export async function handleImportBatch(batch: QueueBatch, env: ConsumerEnv): Pr
   }
 }
 
-type Handled = { outcome: Outcome; counts?: { done: number; failed: number } };
+type Handled = { outcome: Outcome; counts?: { done: number; failed: number }; eventIds?: string[] };
 
 async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<Handled> {
   // The starter's membership and role, read from D1 now, right before the
@@ -95,7 +96,7 @@ async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<
   if ("refused" in work) return { outcome: "company_unavailable" };
   const { orgId, userId } = message.tenant;
 
-  return forTenant(env, work.company, async (db): Promise<Handled> => {
+  const handled = await forTenant(env, work.company, async (db): Promise<Handled> => {
     // The import must be this company's (row-level security shows no other)
     // and started by the user the envelope names. If not, write nothing at
     // all: not even a refusal, which would let a forged message stop someone
@@ -117,9 +118,17 @@ async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<
 
     const outcomes = await importRows(db, orgId, fresh, new Date().toISOString().slice(0, 10));
     await recordRows(db, orgId, message.importId, outcomes);
-    const done = outcomes.filter((o) => o.status === "done").length;
-    return { outcome: "imported", counts: { done, failed: outcomes.length - done } };
+    const done = new Set(outcomes.filter((o) => o.status === "done").map((o) => o.rowNo));
+    // Step 15: imported orders can reach the month's target, but send no
+    // order.created, or one file could send hundreds of messages. Recorded in
+    // this transaction, like the orders.
+    const dates = fresh.filter((r) => done.has(r.rowNo)).map((r) => r.orderDate);
+    const eventIds = await recordTargetReached(db, message.tenant, dates, new Date());
+    return { outcome: "imported", counts: { done: done.size, failed: outcomes.length - done.size }, eventIds };
   });
+  // After the commit. It never throws, so it can't cause a retry of an import that is already saved.
+  await publishEvents(env, message.tenant, handled.eventIds ?? []);
+  return handled;
 }
 
 /** Why the import must stop, in words for the import's status, or null if it may go on. */

@@ -2,6 +2,8 @@ import { createMcpHandler } from "agents/mcp/server";
 import { createAuth } from "./auth/auth";
 import { guardMcp } from "./auth/guard";
 import { isPagePath, renderPage } from "./auth/pages";
+import { handleEventMessage, isEventWork } from "./events/consumer";
+import { isStreamRequest, serveEventStream } from "./events/stream";
 import { handleImportBatch } from "./imports/consumer";
 import { createServer } from "./server";
 
@@ -24,6 +26,10 @@ export default {
       // Every /mcp request needs a valid access token. The guard checks it,
       // resolves the tenant context (company, user, current role, tier), and
       // passes it on as authInfo. Tools receive it through registerTenantTool.
+      if (isStreamRequest(request)) {
+        // Push delivery (step 15) answers with a long stream, which the MCP handler doesn't offer.
+        return guardMcp(env, request, (req, authInfo) => serveEventStream(req, authInfo), { cachedPlacement: true });
+      }
       return guardMcp(env, request, (req, authInfo) => mcpHandler.fetch(req, { authInfo }));
     }
 
@@ -49,7 +55,11 @@ export default {
 
   // The queue consumer: the same Worker that serves /mcp also receives the
   // order-imports queue and its dead-letter queue (cloudflare.config.ts).
+  // From step 15 the same queues also carry events, told apart by `kind`.
   async queue(batch, env): Promise<void> {
-    await handleImportBatch(batch, env);
+    for (const message of batch.messages) {
+      if (isEventWork(message.body)) await handleEventMessage(message, batch.queue, env);
+      else await handleImportBatch({ queue: batch.queue, messages: [message] }, env);
+    }
   },
 } satisfies ExportedHandler<Env>;

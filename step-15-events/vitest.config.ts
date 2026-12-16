@@ -26,6 +26,9 @@ export default defineConfig(async () => {
         remoteBindings: false,
         config: true,
         miniflare: {
+          // The installed local runtime (workerd 1.20261201.1) supports dates up to 2026-12-15, a day before
+          // the Worker's own date in cloudflare.config.ts. Tests only; remove it when the packages are updated.
+          compatibilityDate: "2026-12-15",
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Test-only values, so the tests never need your .dev.vars. The

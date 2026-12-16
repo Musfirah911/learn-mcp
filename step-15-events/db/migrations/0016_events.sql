@@ -33,8 +33,9 @@ CREATE TABLE public.events (
   -- The request that caused it, so its log lines join up.
   request_id   uuid        NOT NULL,
   occurred_at  timestamptz NOT NULL DEFAULT now(),
-  -- NULL until the event has been put on the queue. The sweep re-queues rows
-  -- that stay NULL, so a failed send after the commit never loses an event.
+  -- NULL until the queue consumer has handed the event to every subscriber.
+  -- Rows that stay NULL are put on the queue again, so a failed send after the
+  -- commit never loses an event.
   published_at timestamptz,
   PRIMARY KEY (org_id, event_id)
 );

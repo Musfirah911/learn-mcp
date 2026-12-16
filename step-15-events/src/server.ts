@@ -10,6 +10,7 @@ import { registerStartSalesReport } from "./tools/start-sales-report";
 import { registerGenerateSalesReport } from "./tools/generate-sales-report";
 import { registerCancelSalesReport } from "./tools/cancel-sales-report";
 import { registerTaskHandlers } from "./tasks/handlers";
+import { registerEventHandlers } from "./events/handlers";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerAddToDraft } from "./tools/add-to-draft";
 import { registerViewDraft } from "./tools/view-draft";
@@ -102,6 +103,9 @@ export function createServer(): McpServer {
   registerGenerateSalesReport(server, env);
   registerCancelSalesReport(server, env);
   registerTaskHandlers(server, env);
+
+  // Step 15: events/list, poll, subscribe and unsubscribe (Events extension). events/stream is routed in index.ts.
+  registerEventHandlers(server, env);
 
   // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
   skillsExtension.attach(server);

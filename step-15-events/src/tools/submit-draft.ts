@@ -1,9 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { forTenant } from "../db/client";
+import { publishEvents } from "../events/emit";
 import { createOrder } from "../sales/create-order";
 import { userState } from "../state/stub";
 import { RETRY_WINDOW_MS } from "../state/user-state";
+import { tenantEnvelope } from "../tenant/keys";
 import { registerTenantTool } from "../tenant/tool";
 import { createdOrderSchema, describeCreated, notFound, todayUtc } from "./create-order";
 import { nothingSaved, storageError, toolError } from "./errors";
@@ -79,7 +81,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
       try {
         // org_id comes only from the token, inside forTenant.
         const outcome = await forTenant(env, tenant, (db) =>
-          createOrder(db, tenant.orgId, { customer: draft.customer, items: draft.items, orderDate }),
+          createOrder(db, tenantEnvelope(tenant), { customer: draft.customer, items: draft.items, orderDate }),
         );
         if (!outcome.ok) {
           await state.abortSubmit(draft.draftId);
@@ -87,6 +89,8 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         }
         // Only now is the order known to be saved, so only now is the draft cleared.
         await state.completeSubmit(draft.draftId, outcome.order.order_no, outcome.orderId);
+        // It never throws: the order is saved whatever happens to the queue.
+        await publishEvents(env, tenantEnvelope(tenant), outcome.eventIds);
         return {
           content: [{ type: "text" as const, text: describeCreated(outcome.order) }],
           structuredContent: { order_no: outcome.order.order_no, order_id: outcome.orderId, already_submitted: false, order: outcome.order },

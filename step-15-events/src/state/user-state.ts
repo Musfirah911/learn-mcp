@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import type { StoredEvent } from "../events/schema";
+import { type AttemptOutcome, EventState, type Owner, type SubscriptionInput } from "./event-state";
 
 /** Same limits as create_order, so a draft that fits here always fits there. */
 export const MAX_DRAFT_ITEMS = 20;
@@ -44,16 +46,19 @@ export const RETRY_WINDOW_MS = 10 * 60_000;
 
 /**
  * One object per signed-in user, named org:<orgId>:user:<userId> (see
- * stub.ts). It holds that user's draft order and, in later parts, their rate
- * limit. It is a storage service, not an MCP session: any request from any
+ * stub.ts). It holds that user's draft order, their rate limit and, from step
+ * 15, their event subscriptions (event-state.ts). It is a storage service, not an MCP session: any request from any
  * client reaches the same object, and it never talks to Neon.
  *
  * Every method does its storage work without an await in the middle, so it
  * runs as one uninterrupted step.
  */
 export class UserState extends DurableObject<Env> {
+  private readonly events: EventState;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.events = new EventState(ctx, env.ORDER_IMPORTS);
     // Runs before the first request is delivered, so the tables always exist.
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(`
@@ -80,6 +85,7 @@ export class UserState extends DurableObject<Env> {
           at INTEGER NOT NULL
         );
       `);
+      this.events.createTables();
     });
   }
 
@@ -246,7 +252,9 @@ export class UserState extends DurableObject<Env> {
    * The alarm: housekeeping an idle object does for itself. It throws away a
    * draft left untouched for 24 hours (with the "submitting" marker an
    * abandoned, unconfirmed submit left behind), forgets finished submissions
-   * after 7 days and old rate-limit rows, then sets the next alarm if anything
+   * after 7 days and old rate-limit rows, expires event subscriptions and
+   * delivery records, once a day asks the queue for an events sweep while this
+   * person follows any event, then sets the next alarm if anything
    * is left to expire. With no requests and nothing to expire the object just
    * sleeps: it costs nothing and is evicted from memory.
    *
@@ -264,13 +272,79 @@ export class UserState extends DurableObject<Env> {
     }
     sql.exec("DELETE FROM submissions WHERE status = 'done' AND at <= ?", now - SUBMISSION_TTL_MS);
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - RATE_WINDOW_MS);
+    await this.events.onAlarm(now);
     await this.scheduleAlarm();
+  }
+
+  // ---------------------------------------------------------------- events
+  // Thin wrappers: the work is in event-state.ts, and most changes move the alarm.
+
+  beforeSubscribe(id: string, url: string) {
+    return this.events.beforeSubscribe(id, url);
+  }
+
+  async subscribe(owner: Owner, input: SubscriptionInput) {
+    const result = this.events.subscribe(owner, input);
+    await this.scheduleAlarm();
+    return result;
+  }
+
+  async unsubscribe(id: string): Promise<void> {
+    this.events.unsubscribe(id);
+    await this.scheduleAlarm();
+  }
+
+  async dropEventSubscriptions() {
+    const targets = this.events.dropAll();
+    await this.scheduleAlarm();
+    return targets;
+  }
+
+  async wantsEvent(event: StoredEvent) {
+    const wants = this.events.wants(event);
+    if (wants.webhooks.length > 0) await this.scheduleAlarm();
+    return wants;
+  }
+
+  async pushEvent(event: StoredEvent): Promise<void> {
+    this.events.push(event);
+    await this.scheduleAlarm();
+  }
+
+  pendingDelivery(subscriptionId: string, eventId: string) {
+    return this.events.pendingDelivery(subscriptionId, eventId);
+  }
+
+  recordAttempt(subscriptionId: string, eventId: string, outcome: AttemptOutcome): void {
+    this.events.recordAttempt(subscriptionId, eventId, outcome);
+  }
+
+  /**
+   * The one thing this object serves over fetch: a live connection's WebSocket
+   * (src/events/stream.ts), because only a fetch can return one. Reachable only
+   * from our own Worker, which checked the caller and the arguments.
+   */
+  override async fetch(request: Request): Promise<Response> {
+    const { owner, want } = JSON.parse(new URL(request.url).searchParams.get("open") ?? "{}");
+    const socket = this.events.openStream(owner, want);
+    if (!socket) return new Response(null, { status: 429 });
+    await this.scheduleAlarm();
+    return new Response(null, { status: 101, webSocket: socket });
+  }
+
+  /** The other end closed (or vanished): finish the closing handshake. */
+  override webSocketClose(socket: WebSocket): void {
+    try {
+      socket.close(1000);
+    } catch {
+      // Already closed.
+    }
   }
 
   /** Sets the one alarm to the soonest thing that will expire, or removes it when nothing will. */
   private async scheduleAlarm(): Promise<void> {
     const sql = this.ctx.storage.sql;
-    const times: number[] = [];
+    const times: number[] = this.events.alarmTimes();
     const draft = this.getDraft();
     if (draft) {
       const sub = this.submissionOf(draft.draftId);

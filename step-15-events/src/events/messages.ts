@@ -34,6 +34,11 @@ export const EVENT_MESSAGES = {
 
   cantLoad: "We couldn't load your recent updates just now. Your orders are safe. Please try again in a moment.",
 
+  cantSubscribe: "We couldn't change your updates just now because of a problem on our side. Nothing was changed. Please try again in a moment.",
+
+  // A request the app put together wrongly. Nothing the person did.
+  badRequest: "The app's request didn't reach us in one piece, so nothing was started. Try again, or reconnect the app.",
+
   unknownEvent: {
     kind: "NotFound",
     message: "We don't send updates for that. You can follow new orders or your monthly sales target.",
@@ -87,8 +92,6 @@ export const EVENT_MESSAGES = {
   noTargetSet:
     "No monthly target is set yet, so there's nothing to reach. An admin can set one in the company playbook.",
 
-  // An app that no longer exists for us, or a stream that ran out of time (apps reconnect on their own).
-  streamEnded: "This live connection has reached its time limit. Reconnect to keep receiving updates; nothing was missed.",
 } as const satisfies Record<string, string | EventFailure>;
 
 /** The JSON-RPC error body for a failure: the spec's code and the plain sentence. */

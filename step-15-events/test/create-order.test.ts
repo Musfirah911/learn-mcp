@@ -3,6 +3,7 @@ import { copyDemoCompany } from "../db/seed";
 import { forTenant } from "../src/db/client";
 import { type CreatedOrder, createOrder } from "../src/sales/create-order";
 import { TenantContextSchema } from "../src/tenant/context";
+import { tenantEnvelope } from "../src/tenant/keys";
 import { asConnector, withOwnerDb } from "./db";
 import { callToolAs, orgIdOf } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
@@ -154,7 +155,7 @@ describe("create_order is all or nothing", () => {
     const env = { HYPERDRIVE: { connectionString: inject("connectorDatabaseUrl") } };
     await expect(
       forTenant(env, tenant, (db) =>
-        createOrder(db, tenant.orgId, {
+        createOrder(db, tenantEnvelope(tenant), {
           customer: AL_NOOR,
           items: [
             { product: "Cordless Drill 18V", quantity: 1 },

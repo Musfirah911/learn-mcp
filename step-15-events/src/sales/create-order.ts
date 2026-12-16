@@ -19,6 +19,8 @@
  */
 
 import type { Db } from "../db/client";
+import { recordOrderCreated, recordTargetReached } from "../events/emit";
+import type { TenantEnvelope } from "../tenant/keys";
 
 export type NewOrder = {
   /** The customer's email, or their exact name (case doesn't matter). */
@@ -41,7 +43,8 @@ export type CreatedOrder = {
 
 /** Either the saved order, or why nothing was saved, for a recoverable error. */
 export type CreateOrderOutcome =
-  | { ok: true; order: CreatedOrder; orderId: string }
+  /** eventIds: the events recorded with the order. Pass them to publishEvents AFTER the commit. */
+  | { ok: true; order: CreatedOrder; orderId: string; eventIds: string[] }
   | { ok: false; reason: "customer_not_found"; customer: string }
   | { ok: false; reason: "customer_ambiguous"; customer: string; emails: string[] }
   | { ok: false; reason: "products_not_found"; products: string[] };
@@ -89,8 +92,13 @@ const INSERT_LINES = `
             unit_price::float8 AS unit_price,
             round(quantity * unit_price, 2)::float8 AS line_total`;
 
-/** Saves one order for `orgId`, which must come from the verified token. */
-export async function createOrder(db: Db, orgId: string, order: NewOrder): Promise<CreateOrderOutcome> {
+/**
+ * Saves one order for the company in `by`, which must come from the verified
+ * token, together with the events it causes (step 15): they commit or roll
+ * back with the order.
+ */
+export async function createOrder(db: Db, by: TenantEnvelope, order: NewOrder): Promise<CreateOrderOutcome> {
+  const { orgId } = by;
   // 1. The customer: an email match wins; a name shared by two customers needs the email.
   const { rows: customers } = await db.query<{ customer_id: string; name: string; email: string }>(FIND_CUSTOMER, [
     orgId,
@@ -156,10 +164,19 @@ export async function createOrder(db: Db, orgId: string, order: NewOrder): Promi
   // Add in cents, so the total has no floating-point dust.
   const totalCents = created.reduce((sum, line) => sum + Math.round(line.line_total * 100), 0);
 
+  // 5. The outbox: the events, in this same transaction.
+  const now = new Date();
+  const payload = { order_id: orderId, order_no: orderNo, total: totalCents / 100, customer_name: customer.name.slice(0, 200) };
+  const eventIds = [
+    ...(await recordOrderCreated(db, by, payload, now)),
+    ...(await recordTargetReached(db, by, [order.orderDate], now)),
+  ];
+
   return {
     ok: true,
     // The database id, kept next to the order number by submit_draft so a retry can show it.
     orderId,
+    eventIds,
     order: {
       order_no: orderNo,
       order_date: order.orderDate,

@@ -2,6 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
+import { publishEvents } from "../events/emit";
+import { tenantEnvelope } from "../tenant/keys";
 import { type CreatedOrder, type CreateOrderOutcome, createOrder } from "../sales/create-order";
 import { toolError, withStorage } from "./errors";
 
@@ -153,9 +155,12 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
       return withStorage("create_order", "Nothing was saved; try again in a moment.", async () => {
         // org_id comes only from the token, inside forTenant: the input has no field for it.
         const outcome = await forTenant(env, tenant, (db) =>
-          createOrder(db, tenant.orgId, { customer, items, orderDate }),
+          createOrder(db, tenantEnvelope(tenant), { customer, items, orderDate }),
         );
         if (!outcome.ok) return toolError(notFound(outcome));
+
+        // Only after the commit. It never throws: the order is saved whatever happens to the queue.
+        await publishEvents(env, tenantEnvelope(tenant), outcome.eventIds);
 
         const { order } = outcome;
         return {

@@ -154,6 +154,20 @@ Not-found answers must be identical whether a record belongs to another company 
 - **Logs.** One `report_step` line per step attempt: company, user, request, report, step, outcome and duration. Never the rows, the figures or an error's message. A step that runs out of retries is recorded in words a user can act on, never the raw error.
 - **Tests.** `test/reports.test.ts`: removal and demotion before publishing refuse the report, another company's calls look like a made-up ID, a month added twice leaves the same rows, and a month that fails once is retried.
 
+### 4.8.3 Events (step 15)
+
+Code: `src/events/`, `src/state/event-state.ts`. Why each part lives where it does: `NOTES.md`.
+
+- **Envelope.** Every queue message (`event`, `delivery`, `sweep`) carries `TenantEnvelope { orgId, userId, requestId }` and IDs only, never the payload, the address or the secret. No method takes a company, user or subscription ID.
+- **Company check.** The consumer reads the event under row-level security in the envelope's company, so a forged message naming another company finds nothing. It then asks only that company's current members (D1), each in their own `UserState`.
+- **Authority at run time.** Membership is read from D1 right before every push and every POST. Someone who has left gets nothing, all their subscriptions in that company are dropped and their streams end. `remove_member` does the same at once; the check at delivery is the safety net.
+- **Database.** `public.events` (migration 0016) carries `org_id` under the same forced policy as every business table. The connector may update `published_at` and nothing else.
+- **Names.** `UserState` is `org:<orgId>:user:<userId>`. The cached placement's KV key is `org:<orgId>:placement`, and its value carries the company's ID and is ignored if it doesn't match.
+- **Cached placement.** Only a request routed to `events/stream` uses it. That route serves no other method, so the cache can't reach a tool. Membership is never cached.
+- **Addresses.** https only, public names only, looked up before every send, redirects not followed, and confirmed by a signed challenge before anything is sent.
+- **Logs.** One line per request and per message: company, user, request, event ID and outcome.
+- **Tests.** `test/events.test.ts` and `test/events-webhook.test.ts`.
+
 ### 4.9 Tests
 
 Existing tests (`isolation`, `data-matrix`, `query-check`, `roles`) stay. New `test/tenancy/` with one shared-tier and one dedicated-tier company tries, as company A, to reach company B through every tool: guessed order IDs and cursors, KV keys, a query with its `WHERE` removed, a token for a company the user doesn't belong to, an `org_id` slipped into arguments, and access after removal or demotion. Every attempt must fail.
@@ -167,6 +181,10 @@ Existing tests (`isolation`, `data-matrix`, `query-check`, `roles`) stay. New `t
 - **Better Auth's own organization endpoints stay reachable** with a browser session (for example `/organization/invite-member` and `/organization/remove-member`). They apply Better Auth's own role checks, not ours, and are not part of the connector. Locking them down is left for step 16.
 - **Removal.** A removed member's tokens and refresh tokens are not revoked; they are refused on the next request because the guard reads membership from D1 every time. Their account and other companies are untouched.
 - **Settings cache.** KV is eventually consistent: after an update, another Cloudflare location may serve the old settings for up to about a minute. The update clears the key after its commit, so a read in the same location sees the new values at once.
+- **Webhook addresses.** A Worker can't pin the IP address it checked, so a name that changes between our lookup and the send could still point somewhere private.
+- **Poll cursors** hold a position from a sequence shared by every company in the database, so gaps hint at how busy the whole server is. They never show whose events those were.
+- **Streams and tier moves.** The placement cached for `events/stream` can be an hour old. A stream reads no business rows, so a stale one opens the same stream.
+- **Big companies.** An event is offered to at most 150 members; a log line says when there are more.
 - **Currency** is a label: changing it doesn't convert stored amounts, and the sales tools still report US dollars.
 
 ## 6. Per-company single sign-on (optional prompt 6)

@@ -31,11 +31,21 @@ export function tenantKey(ctx: TenantContext, ...parts: string[]): string {
 }
 
 /**
+ * The KV key of a company's placement (its tier and database binding), used
+ * while the tenant context is still being built (resolve.ts), so it takes the
+ * orgId from the verified token. Same shape and rule as tenantKey.
+ */
+export function placementKey(orgId: string): string {
+  if (orgId.length === 0 || orgId.length > MAX_PART || orgId.includes(":")) throw new Error("That isn't a company ID.");
+  return `org:${orgId}:placement`;
+}
+
+/**
  * A Durable Object name. "user" (the default) is per person in the company,
  * for drafts and personal rate limits; "company" is one object for the whole
  * company, for company-wide quotas.
  */
-export function tenantObjectName(ctx: TenantContext, scope: "user" | "company" = "user"): string {
+export function tenantObjectName(ctx: Pick<TenantContext, "orgId" | "userId">, scope: "user" | "company" = "user"): string {
   return scope === "user" ? `org:${ctx.orgId}:user:${ctx.userId}` : `org:${ctx.orgId}`;
 }
 

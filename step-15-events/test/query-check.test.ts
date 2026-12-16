@@ -10,6 +10,17 @@ import { describeTables } from "../src/sales/schema";
 import { nearestPassages, nearestProducts, replacePolicyDocument } from "../src/search/queries";
 import { testEmbed } from "../src/search/test-embedder";
 import { TEST_MODEL, toVectorLiteral } from "../src/search/vectors";
+import {
+  deleteOldEvents,
+  eventsAfter,
+  findEvent,
+  insertEvent,
+  latestSeq,
+  lockEvents,
+  markPublished,
+  monthAgainstTarget,
+  unpublishedEvents,
+} from "../src/events/store";
 import { readPlaybook, upsertPlaybook } from "../src/sales/playbook";
 import { readSettings, updateSettings } from "../src/sales/settings";
 import { asConnector, withOwnerDb } from "./db";
@@ -28,7 +39,7 @@ import { ALICE_CUSTOMER, ALICE_MARKER, ALICE_PRODUCT, plantCompanies, showsAlice
  * A query that filters by org_id gives the same answer both ways. One that
  * leans on row-level security sees every company's rows the second time, so
  * its answer changes (more rows, bigger counts or sums) or shows Alice's
- * marker rows. Every query the tools run lives in src/sales/ or src/search/queries.ts, and a guard at
+ * marker rows. Every query the tools run lives in src/sales/, src/search/queries.ts or src/events/store.ts, and a guard at
  * the end keeps it that way, so this file can import and run them all.
  */
 
@@ -38,6 +49,8 @@ const bobOrg = `org_qc_bob_${run}`;
 
 const RULE = "Sales staff may give a discount of up to 10% without asking";
 const DESCRIPTION = "A sturdy gadget that seals pipe joints against leaks";
+
+const byFor = (orgId: string) => ({ orgId, userId: "user-qc", requestId: crypto.randomUUID() });
 
 beforeAll(async () => {
   await plantCompanies(aliceOrg, bobOrg);
@@ -106,7 +119,8 @@ async function expectFiltersByOrg<T>(
 const withoutOrderId = async (result: Promise<CreateOrderOutcome>) => {
   const outcome = await result;
   if (!outcome.ok) return outcome;
-  const { orderId: _orderId, ...rest } = outcome;
+  // The event IDs are built from the order's ID, so they go too.
+  const { orderId: _orderId, eventIds: _eventIds, ...rest } = outcome;
   return rest;
 };
 
@@ -225,17 +239,17 @@ describe("every business query filters by org_id itself", () => {
     const items = [{ product: "Cordless Drill 18V", quantity: 1 }];
     // Bob's own order: the same number both ways, or the numbering read another company's orders.
     await expectFiltersByOrg("createOrder", (db, org) =>
-      withoutOrderId(createOrder(db, org, { customer: "accounts@alnoortraders.example", items, orderDate: "2025-12-31" })),
+      withoutOrderId(createOrder(db, byFor(org), { customer: "accounts@alnoortraders.example", items, orderDate: "2025-12-31" })),
     );
     // Alice's names: "not found" both ways, or a lookup crossed companies.
     await expectFiltersByOrg("createOrder (Alice's customer)", (db, org) =>
-      createOrder(db, org, { customer: ALICE_CUSTOMER, items, orderDate: "2025-12-31" }),
+      createOrder(db, byFor(org), { customer: ALICE_CUSTOMER, items, orderDate: "2025-12-31" }),
       true,
     );
     await expectFiltersByOrg(
       "createOrder (Alice's product)",
       (db, org) =>
-        createOrder(db, org, {
+        createOrder(db, byFor(org), {
           customer: "accounts@alnoortraders.example",
           items: [{ product: ALICE_PRODUCT.toLowerCase(), quantity: 1 }],
           orderDate: "2025-12-31",
@@ -272,6 +286,53 @@ describe("the search queries filter by org_id themselves", () => {
         );
         expect(rows.find((r) => r.org_id === aliceOrg)?.content).toContain(ALICE_MARKER);
         expect(rows.find((r) => r.org_id === bobOrg)?.content).toBe("New rule");
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+  });
+});
+
+describe("the event queries filter by org_id themselves", () => {
+  const month = "2025-06";
+  const old = new Date(Date.now() - 50 * 24 * 60 * 60_000);
+
+  beforeAll(async () => {
+    // The same event ID in both companies, so a missing filter would read, mark or delete the wrong one.
+    await withOwnerDb(async (db) => {
+      for (const org of [aliceOrg, bobOrg]) {
+        const name = org === aliceOrg ? ALICE_CUSTOMER : "Bob's customer";
+        await insertEvent(db, byFor(org), { eventId: "evt_order_1", name: "order.created", data: { total: 5, customer_name: name }, occurredAt: old });
+      }
+      await insertEvent(db, byFor(aliceOrg), {
+        eventId: "evt_target_1", name: "sales.threshold_reached", data: { month, total: 9, threshold: 9 }, occurredAt: old,
+      });
+      await db.query(`INSERT INTO public.company_playbook (org_id, monthly_revenue_target, updated_by) VALUES ($1, 9, 'x')
+         ON CONFLICT (org_id) DO UPDATE SET monthly_revenue_target = 9`, [aliceOrg]);
+    });
+  });
+
+  it("reads", async () => {
+    await expectFiltersByOrg("monthAgainstTarget", (db, org) => monthAgainstTarget(db, org, month));
+    await expectFiltersByOrg("findEvent", (db, org) => findEvent(db, org, "evt_order_1"));
+    await expectFiltersByOrg("findEvent (Alice's)", (db, org) => findEvent(db, org, "evt_target_1"));
+    await expectFiltersByOrg("latestSeq", (db, org) => latestSeq(db, org));
+    await expectFiltersByOrg("eventsAfter", (db, org) =>
+      eventsAfter(db, org, { name: "order.created", afterSeq: 0, since: new Date(0), minTotal: null, limit: 10 }),
+    );
+    await expectFiltersByOrg("unpublishedEvents", (db, org) => unpublishedEvents(db, org, new Date(), 10));
+    expect(await asConnector(bobOrg, (db) => findEvent(db, bobOrg, "evt_order_1"))).toMatchObject({ published: false });
+  });
+
+  it("writes change only Bob's rows", async () => {
+    await withOwnerDb(async (db) => {
+      await db.query("BEGIN");
+      try {
+        await lockEvents(db, bobOrg);
+        await markPublished(db, bobOrg, "evt_order_1");
+        expect(await findEvent(db, aliceOrg, "evt_order_1")).toMatchObject({ published: false });
+        expect(await deleteOldEvents(db, bobOrg, new Date())).toBe(1);
+        expect(await findEvent(db, aliceOrg, "evt_order_1")).not.toBeNull();
       } finally {
         await db.query("ROLLBACK");
       }
