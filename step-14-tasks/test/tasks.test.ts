@@ -533,6 +533,38 @@ describe("a report waiting for an answer checks who is still allowed (checklist:
     }
   }, 240_000);
 
+  // The submission checklist's own case: the task is seen in input_required, and only then is the starter removed.
+  it("is cancelled, not continued, when the starter is removed while the task waits in input_required", async () => {
+    const starter = await joinAs("authority-removed-waiting@example.com", orgId, "member");
+    // No forced timeout and no mocked answer: the run really sits at its question.
+    await withTask(starter, skipTwoYears, async ({ taskId, instance }) => {
+      await waitForTask(starter, taskId, "input_required");
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP, ledger: 0 });
+
+      await removeFromCompany(starter.userId, orgId);
+
+      // The removed person can no longer answer through the task, and nothing has noticed yet: the run still asks.
+      expect((await answerTask(starter, taskId, YES)).body.result).toBeUndefined();
+      expect((await taskOf(admin, taskId)).status).toBe("input_required");
+      expect(await rowOf(orgId, taskId)).toMatchObject({ status: "running", step: CONFIRM_STEP, ledger: 0 });
+
+      // The answer that was already on its way arrives, and says yes. The run checks membership now and stops.
+      await (await testEnv.SALES_REPORT.get(taskId)).sendEvent({
+        type: CONFIRM_EVENT,
+        payload: { answeredBy: starter.userId, answeredOrg: orgId, accept: true },
+      });
+      await instance.waitForStatus("complete");
+      expect(await instance.getOutput()).toEqual({ outcome: "refused" });
+
+      const row = await rowOf(orgId, taskId);
+      expect(row).toMatchObject({ status: "refused", step: "check-answer", ledger: 0 });
+      expect(row.reason).toMatch(REMOVED);
+      const task = await taskOf(admin, taskId);
+      expect(task).toMatchObject({ status: "cancelled", statusMessage: row.reason });
+      plain(task.statusMessage);
+    }, TWO_YEARS);
+  }, 240_000);
+
   it("is cancelled when the starter was removed before their answer arrived, even though the answer says yes", async () => {
     const starter = await joinAs("authority-removed-answer@example.com", orgId, "member");
     await removeFromCompany(starter.userId, orgId);

@@ -332,9 +332,10 @@ describe("resource and prompt URIs", () => {
     "ui://stockroom/order-form.html",
     "ui://stockroom/orders-table.html",
     "ui://stockroom/sales-chart.html",
+    "ui://stockroom/task-status.html",
   ];
 
-  it("resources/list offers A only the three widgets, and their HTML holds no company data", async () => {
+  it("resources/list offers A only the four widgets, and their HTML holds no company data", async () => {
     const { body } = await postRpc<{ resources: { uri: string }[] }>("resources/list", {}, undefined, a.accessToken);
     expect(body.result!.resources.map((r) => r.uri).sort()).toEqual(WIDGET_URIS);
     expect(leaked(body, bSecrets())).toEqual([]);
