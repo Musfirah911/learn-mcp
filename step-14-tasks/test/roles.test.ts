@@ -21,6 +21,7 @@ const TENANT_TABLES = [
   "public.policy_passages", // migration 0010
   "public.products",
   "public.sales_report_lines", // migration 0014
+  "public.sales_report_year_lines", // migration 0015
   "public.sales_reports", // migration 0014
   "public.tenants", // the catalog, migration 0008
   "staging.flat_sales",
@@ -53,6 +54,8 @@ const EXPECTED_GRANTS = [
   "public.products SELECT",
   "public.sales_report_lines INSERT", // plus UPDATE on four measured columns only, checked below (migration 0014)
   "public.sales_report_lines SELECT",
+  "public.sales_report_year_lines INSERT", // plus UPDATE on four measured columns only (migration 0015)
+  "public.sales_report_year_lines SELECT",
   "public.sales_reports INSERT", // plus UPDATE on the run's own columns only, checked below (migration 0014)
   "public.sales_reports SELECT",
   "public.tenants SELECT", // read only: rows are written by the owner (migration 0008)
