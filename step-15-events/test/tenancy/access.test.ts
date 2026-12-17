@@ -53,6 +53,7 @@ const VALID_CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "view_draft", args: {} },
   { name: "clear_draft", args: {} },
   { name: "submit_draft", args: {} },
+  { name: "list_recent_events", args: {} },
 ];
 
 describe("a removed member", () => {

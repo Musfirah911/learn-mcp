@@ -1,6 +1,6 @@
 import { type Db, errorCode } from "../db/client";
 import type { TenantEnvelope } from "../tenant/keys";
-import { type EventName, type EventQueueMessage, type OrderCreatedData, orderEventId, parsePayload, targetEventId } from "./schema";
+import { type EventName, type EventQueueMessage, type EventWork, type OrderCreatedData, orderEventId, parsePayload, targetEventId } from "./schema";
 import { insertEvent, lockEvents, monthAgainstTarget } from "./store";
 
 /**
@@ -54,7 +54,8 @@ async function record(db: Db, by: TenantEnvelope, eventId: string, name: EventNa
   return added ? [eventId] : [];
 }
 
-export type PublishEnv = { ORDER_IMPORTS: Pick<Queue, "sendBatch"> };
+/** The queue, as far as this needs it. Written out because the widgets' typecheck reaches this file without the Workers types. */
+export type PublishEnv = { ORDER_IMPORTS: { sendBatch(messages: { body: EventWork }[]): Promise<unknown> } };
 
 /** Puts recorded events on the queue. Call it only after the commit. Never throws. */
 export async function publishEvents(env: PublishEnv, by: TenantEnvelope, eventIds: string[]): Promise<void> {

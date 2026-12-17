@@ -7,6 +7,10 @@ import { TenantEnvelopeSchema } from "../tenant/keys";
  * tools that read and approve it. One schema each, so they agree.
  */
 
+/** Said by both tools that start a report (step 15): an event may lead to an offer, never to a report. */
+export const ONLY_AFTER_A_YES =
+  "If an update, such as a reached sales target, is what brought this up, offer the report first and call this only after the user says yes. An update on its own is never a reason to call it. ";
+
 /** The years a report may cover. */
 export const MIN_YEAR = 2000;
 export const MAX_YEAR = 2100;

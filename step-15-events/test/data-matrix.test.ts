@@ -168,6 +168,7 @@ const READ_CALLS: Call[] = [
   ...QUESTION_NAMES.map((question) => ({ name: "answer_business_question", args: { question, year: 2025, limit: 25 } })),
   ...COMPARABLE_QUESTIONS.map((question) => ({ name: "compare_designs", args: { question } })),
   { name: "describe_schema", args: {} },
+  { name: "list_recent_events", args: { limit: 20 } },
   { name: "list_orders", args: { from: "2025-06-01", to: "2025-06-30", limit: 50 } },
   { name: "list_orders", args: { customer: "traders" } },
   { name: "list_orders", args: { product: "e", limit: 50 } },

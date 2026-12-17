@@ -11,6 +11,7 @@ import { registerGenerateSalesReport } from "./tools/generate-sales-report";
 import { registerCancelSalesReport } from "./tools/cancel-sales-report";
 import { registerTaskHandlers } from "./tasks/handlers";
 import { registerEventHandlers } from "./events/handlers";
+import { registerListRecentEvents } from "./tools/list-recent-events";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerAddToDraft } from "./tools/add-to-draft";
 import { registerViewDraft } from "./tools/view-draft";
@@ -106,6 +107,8 @@ export function createServer(): McpServer {
 
   // Step 15: events/list, poll, subscribe and unsubscribe (Events extension). events/stream is routed in index.ts.
   registerEventHandlers(server, env);
+  // The fallback for apps without the Events extension: the same events, read by a tool.
+  registerListRecentEvents(server, env);
 
   // Skills over MCP: the shared monthly-sales-review skill (skills/ folder).
   skillsExtension.attach(server);

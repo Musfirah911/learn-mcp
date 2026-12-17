@@ -19,6 +19,7 @@ import {
   lockEvents,
   markPublished,
   monthAgainstTarget,
+  recentEvents,
   unpublishedEvents,
 } from "../src/events/store";
 import { readPlaybook, upsertPlaybook } from "../src/sales/playbook";
@@ -320,6 +321,11 @@ describe("the event queries filter by org_id themselves", () => {
     await expectFiltersByOrg("eventsAfter", (db, org) =>
       eventsAfter(db, org, { name: "order.created", afterSeq: 0, since: new Date(0), minTotal: null, limit: 10 }),
     );
+    // As if it were the day the planted events happened, so they aren't too old to show.
+    for (const name of [null, "order.created", "sales.threshold_reached"] as const) {
+      await expectFiltersByOrg(`recentEvents (${name})`, (db, org) => recentEvents(db, org, { name, now: old, limit: 20 }));
+    }
+    expect(await asConnector(bobOrg, (db) => recentEvents(db, bobOrg, { name: null, now: old, limit: 20 }))).toHaveLength(1);
     await expectFiltersByOrg("unpublishedEvents", (db, org) => unpublishedEvents(db, org, new Date(), 10));
     expect(await asConnector(bobOrg, (db) => findEvent(db, bobOrg, "evt_order_1"))).toMatchObject({ published: false });
   });

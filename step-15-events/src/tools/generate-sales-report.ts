@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { MAX_REPORT_YEARS, MAX_YEAR, MIN_YEAR, lastFullYear, yearsLabel } from "../reports/schema";
+import { MAX_REPORT_YEARS, MAX_YEAR, MIN_YEAR, ONLY_AFTER_A_YES, lastFullYear, yearsLabel } from "../reports/schema";
 import { measureReport, startReport } from "../reports/start";
 import { POLL_WHILE_BUILDING_MS, TASK_TTL_MS, clientSupportsTasks } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
@@ -70,6 +70,7 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
         "Otherwise it returns a report_id to check with get_report_status, later rather than in a loop; and for a report over several years it first returns the size and " +
         "starts nothing: tell the user the size, and only if they agree call again with the same years and confirm set to true. " +
         "Each call that starts a report starts a new one, so don't call it again for the same years unless the user asks. " +
+        ONLY_AFTER_A_YES +
         "If the company has no orders in those years, nothing is started and the error says so.",
       inputSchema,
       outputSchema,

@@ -226,7 +226,7 @@ async function subscribe(
 }
 
 /** Only for the friendly notice, so a failure here never fails the subscription. */
-async function hasNoTarget(env: Env, tenant: TenantContext): Promise<boolean> {
+export async function hasNoTarget(env: Env, tenant: TenantContext): Promise<boolean> {
   try {
     return !(await getCompanyPlaybook(env, tenant))?.monthly_revenue_target;
   } catch {

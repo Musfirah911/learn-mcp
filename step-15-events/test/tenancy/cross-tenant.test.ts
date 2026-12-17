@@ -110,6 +110,12 @@ async function plantMarked(db: Db, orgId: string, mark: string, orderNo: string,
        VALUES ($1, $2, $3, '2026-11-30', $4, $5, 'Hunza', $6, $7, 5000, 10, 50000)`,
       [orgId, rowNo, orderNo, `${mark} Traders`, email, `${mark} Gadget`, `${mark} Machines`],
     );
+    // The order's event, so list_recent_events has something to leak.
+    await db.query(
+      `INSERT INTO public.events (org_id, event_id, name, data, created_by, request_id, occurred_at)
+       VALUES ($1, $2, 'order.created', $3::jsonb, 'planted', gen_random_uuid(), now())`,
+      [orgId, `evt_order_${orderId}`, JSON.stringify({ order_id: String(orderId), order_no: orderNo, total: 50000, customer_name: `${mark} Traders` })],
+    );
     await db.query("COMMIT");
     return { customerId, productId, orderId, email };
   } catch (error) {
@@ -171,6 +177,13 @@ describe("each company sees its own marked data (the positive half)", () => {
     // Routing: B sees its own database's order, not its stray in the shared one.
     expect((bOwn.structuredContent as { orders: { order_no: string }[] }).orders.map((o) => o.order_no)).toEqual([B_ORDER]);
   });
+
+  it("each sees its own order in list_recent_events, from its own database", async () => {
+    for (const [user, order] of [[a, A_ORDER], [b, B_ORDER]] as const) {
+      const { events } = (await callToolAs(user.accessToken, "list_recent_events")).structuredContent as { events: { data: { order_no: string } }[] };
+      expect(events.map((e) => e.data.order_no)).toEqual([order]);
+    }
+  });
 });
 
 // ------------------------------------------------------------ every tool
@@ -193,6 +206,8 @@ const attacks = (target: { mark: string; order: string; email: string }) => [
   ...SUMMARY_GROUPS.map((group_by) => ({ name: "get_sales_summary", args: { group_by, limit: 50 } })),
   { name: "create_order", args: { customer: target.email, items: [{ product: `${target.mark} Gadget`, quantity: 1 }] } },
   { name: "get_company_settings", args: {} },
+  { name: "list_recent_events", args: { limit: 20 } },
+  { name: "list_recent_events", args: { event: "order.created" } },
   { name: "remove_member", args: { email: target.email } },
 ];
 

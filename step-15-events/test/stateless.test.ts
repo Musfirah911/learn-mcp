@@ -50,6 +50,7 @@ describe("tool list", () => {
       "approve_report",
       "generate_sales_report",
       "cancel_sales_report",
+      "list_recent_events",
     ]);
 
     // The writes and their hints; every other tool only reads.

@@ -165,8 +165,9 @@ Code: `src/events/`, `src/state/event-state.ts`. Why each part lives where it do
 - **Names.** `UserState` is `org:<orgId>:user:<userId>`. The cached placement's KV key is `org:<orgId>:placement`, and its value carries the company's ID and is ignored if it doesn't match.
 - **Cached placement.** Only a request routed to `events/stream` uses it. That route serves no other method, so the cache can't reach a tool. Membership is never cached.
 - **Addresses.** https only, public names only, looked up before every send, redirects not followed, and confirmed by a signed challenge before anything is sent.
+- **Fallback tool.** `list_recent_events` reads `public.events` through `forTenant`, in the company of the verified token. It takes no company or user argument.
 - **Logs.** One line per request and per message: company, user, request, event ID and outcome.
-- **Tests.** `test/events.test.ts` and `test/events-webhook.test.ts`.
+- **Tests.** `test/events.test.ts`, `test/events-webhook.test.ts`, and `test/events-recent.test.ts`, where one company's event is looked for through the tool, poll, push and webhook of another, and repeated deliveries send nothing more.
 
 ### 4.9 Tests
 

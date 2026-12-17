@@ -120,6 +120,33 @@ export async function eventsAfter(
   return rows.map(toEvent);
 }
 
+/**
+ * The company's latest events, newest first, for list_recent_events. The age
+ * limits are applied here too, because the clean-up only runs when something
+ * else happens, so older rows can still be in the table.
+ */
+export async function recentEvents(
+  db: Db,
+  orgId: string,
+  query: { name: EventName | null; now: Date; limit: number },
+): Promise<StoredEvent[]> {
+  const { rows } = await db.query<Row>(
+    `SELECT ${COLUMNS} FROM public.events
+      WHERE org_id = $1 AND ($2::text IS NULL OR name = $2)
+        AND occurred_at >= CASE name WHEN 'order.created' THEN $3::timestamptz ELSE $4::timestamptz END
+      ORDER BY seq DESC
+      LIMIT $5`,
+    [
+      orgId,
+      query.name,
+      new Date(query.now.getTime() - ORDER_RETENTION_MS),
+      new Date(query.now.getTime() - TARGET_RETENTION_MS),
+      query.limit,
+    ],
+  );
+  return rows.map(toEvent);
+}
+
 /** Deletes this company's old events, a batch at a time. Returns how many went. */
 export async function deleteOldEvents(db: Db, orgId: string, now: Date): Promise<number> {
   const { rowCount } = await db.query(

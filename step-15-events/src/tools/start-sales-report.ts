@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { MAX_YEAR, MIN_YEAR, lastFullYear } from "../reports/schema";
+import { MAX_YEAR, MIN_YEAR, ONLY_AFTER_A_YES, lastFullYear } from "../reports/schema";
 import { startReport } from "../reports/start";
 import { registerTenantTool } from "../tenant/tool";
 
@@ -33,6 +33,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
         "Tell the user it has started, then call get_report_status with the report_id to see which step it is at, " +
         "and the finished figures once they exist. Check again later rather than calling in a loop. " +
         "Each call starts a new report, so don't call it again for the same year unless the user asks. " +
+        ONLY_AFTER_A_YES +
         "If the company has no orders in that year, nothing is started and the error says so.",
       inputSchema,
       outputSchema,
