@@ -11,6 +11,15 @@
 //      product name) and embeds them.
 // Running it again replaces the same documents and fills only what is missing.
 //
+// Only the product descriptions, in one database (for example to fill the vectors
+// that companies created after the last run are missing):
+//   node --env-file=.env --env-file=.env.prod scripts/embed.ts --products-only --db shared
+//     --products-only   skip the policies (and so the company IDs and the catalog check)
+//     --db <name>       backfill that one database only (shared, or an enterprise binding);
+//                       only its owner string is needed
+//     --dry-run         print what would be embedded, call Workers AI and write nothing
+// A later --env-file wins, so .env.prod's owner strings replace .env's.
+//
 // Runs on your machine as each database's OWNER role (like neon:seed), with the
 // company set per transaction. The Workers AI call needs two values in .env:
 // WORKERS_AI_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. The token is deliberately NOT
@@ -22,7 +31,7 @@ import pg from "pg";
 import { splitPolicy } from "../src/search/split.ts";
 import { BGE_M3_MODEL, checkVectors, toVectorLiteral } from "../src/search/vectors.ts";
 import { DEMO_ORG_ID } from "../db/seed.ts";
-import { SHARED, type TenantDatabase, allTenantDatabases, describeDatabase } from "./tenant-databases.ts";
+import { SHARED, type TenantDatabase, allTenantDatabases, databaseFromArgs, describeDatabase } from "./tenant-databases.ts";
 
 const argv = process.argv.slice(2);
 const option = (name: string) => {
@@ -31,13 +40,24 @@ const option = (name: string) => {
 };
 const sharedOrg = option("shared-org");
 const enterpriseOrg = option("enterprise-org");
+const productsOnly = argv.includes("--products-only");
+const dryRun = argv.includes("--dry-run");
 const token = process.env.WORKERS_AI_API_TOKEN;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 
-if (!sharedOrg || !enterpriseOrg) fail("Usage: npm run embed -- --shared-org <company ID> --enterprise-org <company ID>");
+if (argv.includes("--db") && !productsOnly) fail("--db only works with --products-only: the policies need every database.");
+if (!productsOnly && (!sharedOrg || !enterpriseOrg)) {
+  fail("Usage: npm run embed -- --shared-org <company ID> --enterprise-org <company ID>\n   or: node --env-file=.env --env-file=.env.prod scripts/embed.ts --products-only --db shared");
+}
 if (!token || !accountId) fail("Set WORKERS_AI_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in .env (see .env.example).");
-const { databases, missing } = allTenantDatabases();
-if (missing.length > 0) fail(`Missing in .env: ${missing.join(", ")}. This script must reach every tenant database.`);
+const { databases: allDatabases, missing } = allTenantDatabases();
+// One database named with --db needs only its own owner string; the shared one is always needed
+// (the demo company's descriptions are read from it).
+const only = argv.includes("--db") ? databaseFromArgs(argv) : null;
+if (!only && missing.length > 0) fail(`Missing in .env: ${missing.join(", ")}. This script must reach every tenant database.`);
+const sharedDatabase = allDatabases.find((d) => d.name === SHARED);
+if (!sharedDatabase) fail("NEON_MIGRATE_URL is not set. The demo company's product descriptions are read from the shared database.");
+const databases = only ? [only] : allDatabases;
 
 function fail(message: string): never {
   console.error(message);
@@ -71,8 +91,7 @@ async function connect(database: TenantDatabase): Promise<pg.Client> {
   return client;
 }
 
-const shared = databases.find((d) => d.name === SHARED)!;
-const sharedClient = await connect(shared);
+const sharedClient = await connect(sharedDatabase);
 const opened: pg.Client[] = [sharedClient];
 
 try {
@@ -87,17 +106,20 @@ try {
       if (!row) throw new Error(`${orgId} is not in the tenants catalog. Run npm run tenants:set first.`);
       if (row.tier !== tier) throw new Error(`${orgId} is "${row.tier}" in the catalog, but you gave it as the ${tier} company.`);
       const name = tier === "shared" ? SHARED : row.db_binding;
-      const database = databases.find((d) => d.name === name);
+      const database = allDatabases.find((d) => d.name === name);
       if (!database) throw new Error(`No owner connection string for ${name} in .env.`);
       return database;
     } finally {
       await sharedClient.query("ROLLBACK");
     }
   }
-  const targets = [
-    { orgId: sharedOrg!, folder: "shared", database: await databaseOf(sharedOrg!, "shared") },
-    { orgId: enterpriseOrg!, folder: "enterprise", database: await databaseOf(enterpriseOrg!, "enterprise") },
-  ];
+  // (--products-only skips the policies, so there is nothing to check or load here.)
+  const targets = productsOnly
+    ? []
+    : [
+        { orgId: sharedOrg!, folder: "shared", database: await databaseOf(sharedOrg!, "shared") },
+        { orgId: enterpriseOrg!, folder: "enterprise", database: await databaseOf(enterpriseOrg!, "enterprise") },
+      ];
 
   // 2. Policies: split, embed (outside any transaction), then load per company.
   for (const { orgId, folder, database } of targets) {
@@ -142,6 +164,7 @@ try {
   if (descriptionByName.size === 0) throw new Error("org_demo has no product descriptions. Run npm run neon:migrate:all first.");
 
   for (const database of databases) {
+    console.log(`${dryRun ? "Dry run, nothing will be written. " : ""}Products in ${describeDatabase(database)}`);
     const client = database.name === SHARED ? sharedClient : await connect(database);
     if (client !== sharedClient) opened.push(client);
     // Listing every company's id needs the owner's BYPASSRLS, as in tenants:list.
@@ -158,7 +181,7 @@ try {
         const work = products
           .map((p) => ({ ...p, description: p.description ?? descriptionByName.get(p.name) ?? null }))
           .filter((p) => p.description !== null && p.description_embedding_model !== BGE_M3_MODEL);
-        if (work.length > 0) {
+        if (work.length > 0 && !dryRun) {
           const vectors = await embedRest(work.map((p) => p.description!));
           for (const [i, p] of work.entries()) {
             await client.query(
@@ -168,7 +191,7 @@ try {
           }
         }
         await client.query("COMMIT");
-        console.log(`${orgId} (${database.name}): ${work.length} product descriptions embedded`);
+        console.log(`${orgId} (${database.name}): ${work.length} product descriptions ${dryRun ? "would be embedded" : "embedded"}`);
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

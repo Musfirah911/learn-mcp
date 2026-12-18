@@ -1,6 +1,6 @@
 # Step 15 notes: events
 
-Live URL: _(add after you deploy)_
+Live URL: https://learn-mcp-step-15.mirealliora.workers.dev/mcp
 
 ## What is built so far
 
