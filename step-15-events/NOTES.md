@@ -2,6 +2,8 @@
 
 Live URL: https://learn-mcp-step-15.mirealliora.workers.dev/mcp
 
+Defence video: https://drive.google.com/file/d/1iWV6hUB0O6O1D1Gybsfy8QSIHP3omh2I/view?usp=sharing
+
 ## What is built so far
 
 - Two events: `order.created` and `sales.threshold_reached` (this month's sales reach `monthly_revenue_target`, UTC month).
@@ -75,14 +77,23 @@ Delivery is at least once. A repeated queue message is caught by the published m
 
 `order.created` rows are deleted after 7 days and target rows after 40. This keeps the table small. It does not lower the 82% already used.
 
-## Client support
-
-_(fill in after testing in Claude and ChatGPT)_
+## Client support (Events extension)
+As of November 2026, the MCP client support matrix lists no Events support in Claude, and webhook-only support in ChatGPT.
+So in both apps I used the list_recent_events fallback tool. In Claude, I created an order and list_recent_events showed the order.created event. In ChatGPT (second company), the same worked, and it showed only that company's order.
+The server still offers all three delivery modes (poll, push and webhook) for apps that support them.
 
 ## Practice Questions
 
-_(your answers)_
+Practice: Practice: 1B, 2A, 3D, 4B, 5B, 6A, 7D, 8C, 9B, 10A, 11A, 12B, 13A, 14C, 15D
 
 ## Reflection
 
-_(yours to write: what I learned, what was hard and how I got past it, what I will learn next on my own)_
+What I learned:
+I learned how a server can tell the app when something happens, like a new order or a reached monthly target, instead of the app asking again and again. The Events extension has three ways to deliver: poll, push and webhook. Claude doesn't support Events yet and ChatGPT supports only webhooks, so I also added a list_recent_events tool that works in both today. I learned the outbox idea: the event is saved in the same transaction as the order, so a rolled-back order never sends an event, and then a queue sends it, so a slow app never makes create_order wait. Every event has its own ID, so if it arrives twice the app can ignore the copy. Before sending, the server checks again that the person is still a member of the company, and each company only gets its own events.
+
+What was hard and how I got past it:
+The hardest part was Neon's "storage limit reached" banner. I waited almost a day thinking the space would free up, but it didn't. Then I noticed my test reruns had passed with the banner already there, so writes still worked, and I went ahead with the migration and the deploy. During the full test run, I deleted the test branch thinking the run had stopped, but it was still running in the background, so the later files failed. I reran only those files myself in PowerShell and they all passed. After deploying, product search found nothing. Four companies on the live branch had no product vectors, and the Workers AI token in my .env was bad. I made a new token and ran the embed script for only the missing products. Search works now, and since steps 11 to 14 use the same branch, it should fix search there too.
+
+What I will learn next on my own:
+I want to understand how webhook signing works step by step, and how a Durable Object can sleep while a connection stays open. I also want to find out why Neon counted 1.14 GB when my branches added up to only about 265 MB.
+
