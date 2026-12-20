@@ -26,6 +26,7 @@ export function registerAddToDraft(server: McpServer, _env: Env): void {
         ...itemSchema.shape,
       }),
       outputSchema: draftSchema,
+      access: "write",
       annotations: {
         // Changes only the caller's own draft, never an order. Adding twice
         // adds twice, so it is not idempotent.

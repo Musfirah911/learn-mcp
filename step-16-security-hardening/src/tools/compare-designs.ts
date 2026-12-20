@@ -65,6 +65,7 @@ export function registerCompareDesigns(server: McpServer, env: Env): void {
         "For a plain sales answer use answer_business_question instead; it is faster and reads only the normalized tables.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

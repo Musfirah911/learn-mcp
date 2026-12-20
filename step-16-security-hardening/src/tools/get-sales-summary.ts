@@ -55,6 +55,7 @@ export function registerGetSalesSummary(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       ui: { resourceUri: SALES_CHART_URI },
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

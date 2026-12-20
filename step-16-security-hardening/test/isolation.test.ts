@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { copyDemoCompany } from "../db/seed";
 import { QUESTION_NAMES } from "../src/sales/questions";
 import { withOwnerDb } from "./db";
-import { type ToolResult, orgIdOf, rpcReply } from "./helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, orgIdOf, rpcReply } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // Who can see what: the admin-only member list, and the sales tools, which
@@ -54,7 +54,7 @@ describe("list_company_members is for admins only", () => {
 
     const result = await callAs(bob, "list_company_members");
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toMatch(/^Forbidden \(403\): only a company admin/);
+    expect(result.content[0]?.text).toBe(ADMIN_ONLY_TEXT);
     expect(result.structuredContent).toBeUndefined();
   });
 });

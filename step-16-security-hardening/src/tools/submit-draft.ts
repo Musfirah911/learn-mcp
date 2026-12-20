@@ -34,6 +34,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         already_submitted: z.boolean().describe("True when this call found the order already created and made no new one."),
         order: createdOrderSchema.optional().describe("The full order, present when this call created it."),
       }),
+      access: "write",
       annotations: {
         // It adds an order but never changes or deletes one. Repeating it is
         // safe: the draft's submission is recorded, so the same draft never

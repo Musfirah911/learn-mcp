@@ -5,7 +5,7 @@ import { removeMember } from "../company/members";
 import { errorCode } from "../db/client";
 import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, toolError, withStorage } from "./errors";
 
 // By email, never by user ID: no tool takes a user or company ID. The lookup
 // only ever happens inside the caller's own company.
@@ -37,6 +37,7 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
         "An admin can't remove themselves. Members who call it get an error saying they need an admin.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // Takes away someone's access: destructive. Removing the same person
         // again changes nothing more: idempotent.
@@ -48,9 +49,7 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
     },
     async ({ email }, tenant) => {
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can remove members, and you are a member. Nobody was removed. Ask an admin in your company.",
-        );
+        return adminOnlyError();
       }
 
       return withStorage("remove_member", "Nobody was removed; try again in a moment.", async () => {

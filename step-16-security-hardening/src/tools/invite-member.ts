@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { MAX_PENDING_INVITATIONS, inviteMember } from "../company/members";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, toolError, withStorage } from "./errors";
 
 const inputSchema = z.strictObject({
   email: z
@@ -39,6 +39,7 @@ export function registerInviteMember(server: McpServer, env: Env): void {
         "Calling again for the same email and role returns the same pending invitation; a different role replaces it. Members who call it get an error saying they need an admin.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // Adds a pending invitation and never removes access. Repeating the
         // same call leaves the same single invitation: idempotent.
@@ -50,9 +51,7 @@ export function registerInviteMember(server: McpServer, env: Env): void {
     },
     async ({ email, role }, tenant) => {
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can invite people, and you are a member. No invitation was made. Ask an admin in your company to invite them.",
-        );
+        return adminOnlyError();
       }
 
       return withStorage("invite_member", "No invitation was made; try again in a moment.", async () => {

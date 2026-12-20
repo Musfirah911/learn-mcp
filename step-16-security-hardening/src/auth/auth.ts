@@ -5,6 +5,7 @@ import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { sso } from "@better-auth/sso";
 import { fetchClientMetadataResource, isAllowedMetadataHost } from "./cimd-fetch";
+import { RESOURCE_SCOPES } from "./scopes";
 
 /**
  * What the auth module needs from the Worker's environment. It is a plain
@@ -50,6 +51,49 @@ export const ORGANIZATION_OPTIONS = {
 } as const;
 
 /**
+ * The organization endpoints that stay open, because src/auth/pages.ts calls
+ * them from the browser: the company picker (list, set-active) and the
+ * invitation page (get, accept, reject).
+ */
+export const KEPT_ORGANIZATION_PATHS = [
+  "/organization/list",
+  "/organization/set-active",
+  "/organization/get-invitation",
+  "/organization/accept-invitation",
+  "/organization/reject-invitation",
+] as const;
+
+/**
+ * The rest of the organization plugin's endpoints, switched off. They answer to
+ * any signed-in browser session under Better Auth's own role rules, not ours,
+ * and nothing in Stockroom uses them: the member and company tools write
+ * through the plugin's database adapter instead (src/company/members.ts), and
+ * sign-up creates the personal company with a server-side call, which
+ * disabledPaths doesn't touch (it only filters HTTP requests). SECURITY.md R10.
+ * test/security-auth.test.ts fails if the plugin gains an endpoint that is on
+ * neither this list nor the kept one.
+ */
+export const DISABLED_ORGANIZATION_PATHS = [
+  "/organization/create",
+  "/organization/update",
+  "/organization/delete",
+  "/organization/get-organization",
+  "/organization/get-full-organization",
+  "/organization/check-slug",
+  "/organization/invite-member",
+  "/organization/cancel-invitation",
+  "/organization/list-invitations",
+  "/organization/list-user-invitations",
+  "/organization/get-active-member",
+  "/organization/get-active-member-role",
+  "/organization/list-members",
+  "/organization/update-member-role",
+  "/organization/remove-member",
+  "/organization/leave",
+  "/organization/has-permission",
+] as const;
+
+/**
  * Better Auth endpoints the Worker never serves. A company's identity provider
  * is linked by Stockroom at onboarding (`npm run sso:link`), never through the
  * API: every user here is the admin of their own personal company and could
@@ -63,10 +107,14 @@ export const DISABLED_AUTH_PATHS = [
   "/sso/delete-provider",
   "/sso/request-domain-verification",
   "/sso/verify-domain",
+  ...DISABLED_ORGANIZATION_PATHS,
 ] as const;
 
-/** The scopes the server knows. offline_access lets clients get refresh tokens. */
-const SCOPES = ["openid", "profile", "email", "offline_access"];
+/**
+ * The scopes the server knows. offline_access lets clients get refresh tokens;
+ * the rest are /mcp's own (src/auth/scopes.ts), one per kind of tool.
+ */
+const SCOPES = ["openid", "profile", "email", "offline_access", ...RESOURCE_SCOPES];
 
 /**
  * Builds Better Auth for one request.

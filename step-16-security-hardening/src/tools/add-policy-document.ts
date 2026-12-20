@@ -5,7 +5,7 @@ import { embed } from "../search/embed";
 import { replacePolicyDocument } from "../search/queries";
 import { PolicyError, splitPolicy } from "../search/split";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, toolError, withStorage } from "./errors";
 
 // No company field: it comes from the verified token. The text limit here is
 // only a backstop; splitPolicy gives the clear "too large" message at 20 KB.
@@ -42,6 +42,7 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
         "Documents over 20 KB or without numbered rules are refused. Members get an error saying they need an admin.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // Replacing a version deletes the old rules. Repeating the same call
         // leaves the same stored document: idempotent.
@@ -53,9 +54,7 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
     },
     async ({ document, text }, tenant) => {
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can add policy documents, and you are a member. Nothing was changed. Ask an admin in your company.",
-        );
+        return adminOnlyError();
       }
 
       let split;

@@ -37,6 +37,7 @@ export function registerStartSalesReport(server: McpServer, env: Env): void {
         "If the company has no orders in that year, nothing is started and the error says so.",
       inputSchema,
       outputSchema,
+      access: "write",
       annotations: {
         // It writes, but only adds a report record and starts a job: nothing is changed or deleted.
         // Not idempotent: the same call twice starts two reports.

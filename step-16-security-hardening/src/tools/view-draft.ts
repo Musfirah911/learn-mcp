@@ -14,6 +14,7 @@ export function registerViewDraft(server: McpServer, _env: Env): void {
       description: "Shows the user's draft order: the customer and each product with its quantity. Changes nothing.",
       inputSchema: z.strictObject({}),
       outputSchema: draftSchema,
+      access: "read",
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (_args, tenant) => {

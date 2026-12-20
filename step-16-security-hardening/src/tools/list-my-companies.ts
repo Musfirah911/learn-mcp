@@ -36,6 +36,7 @@ export function registerListMyCompanies(server: McpServer, env: Env): void {
         "It can't switch companies: a connection works in one company for its whole life, so to use another the user must disconnect and reconnect the app and pick it when signing in. Tell them so.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

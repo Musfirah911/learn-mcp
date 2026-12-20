@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withOwnerDb } from "../db";
-import { type ToolResult, callToolAs, orgIdOf } from "../helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, orgIdOf } from "../helpers";
 import { type SignedInUser, signInWithOAuth } from "../oauth";
 
 // add_policy_document through /mcp: admin only, one passage per rule, replaces
@@ -63,7 +63,7 @@ describe("add_policy_document", () => {
   it("refuses a member with a 403 and stores nothing", async () => {
     const r = await add(member, { document: "member-doc", text: V2 });
     expect(r.isError).toBe(true);
-    expect(r.content[0]!.text).toMatch(/Forbidden \(403\)/);
+    expect(r.content[0]!.text).toBe(ADMIN_ONLY_TEXT);
     expect(await stored(await orgIdOf(member.userId), "member-doc")).toEqual([]);
   });
 

@@ -4,7 +4,7 @@ import { errorCode, forTenant } from "../db/client";
 import { APPROVAL_EVENT, type ApprovalPayload, STATUS_IN_WORDS } from "../reports/schema";
 import { findReport } from "../reports/store";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, toolError, withStorage } from "./errors";
 
 const inputSchema = z.strictObject({
   report_id: z
@@ -31,6 +31,7 @@ export function registerApproveReport(server: McpServer, env: Env): void {
         "A report that is still being built, or that was refused, failed, expired or already published, can't be approved.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // It sends an event; it doesn't change or delete any data itself.
         // Idempotent: a second approval of the same report publishes it once.
@@ -44,9 +45,7 @@ export function registerApproveReport(server: McpServer, env: Env): void {
       // Checked on the server, on every call, with the role the guard read from
       // D1 for this request. The job checks the approver's role again when it publishes.
       if (tenant.role !== "admin") {
-        return toolError(
-          "Only a company admin can approve a report, and you are a regular member of this company. Nothing was approved. Ask an admin in your company to approve it.",
-        );
+        return adminOnlyError();
       }
 
       return withStorage("approve_report", "Nothing was approved. Please try again in a moment.", async () => {

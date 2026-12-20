@@ -75,6 +75,7 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       ui: { resourceUri: TASK_STATUS_URI },
+      access: "write",
       annotations: {
         // It only adds a report record and starts a job: nothing is changed or deleted. Not idempotent: two calls start two reports.
         readOnlyHint: false,

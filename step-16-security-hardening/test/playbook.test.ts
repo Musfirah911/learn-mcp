@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { renderPlaybook } from "../src/skills/playbook";
-import { type ToolResult, callToolAs, postRpc } from "./helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, postRpc } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // The per-company company-playbook skill: built from the caller's own row in
@@ -104,7 +104,7 @@ describe("update_company_playbook", () => {
     const before = await content(a);
     const denied = await callToolAs(member.accessToken, "update_company_playbook", { monthly_revenue_target: 1 });
     expect(denied.isError).toBe(true);
-    expect(text(denied)).toMatch(/403|admin/);
+    expect(text(denied)).toBe(ADMIN_ONLY_TEXT);
     expect(await content(a)).toBe(before);
     // The member's own company still has no playbook: nothing was written.
     expect(await playbookOf(member)).toBeUndefined();

@@ -81,6 +81,7 @@ export function registerListOrders(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       ui: { resourceUri: ORDERS_TABLE_URI },
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

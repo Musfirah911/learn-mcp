@@ -37,6 +37,7 @@ export function registerCancelSalesReport(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema: ReportStatusResultSchema,
       ui: { resourceUri: TASK_STATUS_URI },
+      access: "write",
       annotations: {
         // It stops a run for good. Idempotent: cancelling again changes nothing more.
         readOnlyHint: false,

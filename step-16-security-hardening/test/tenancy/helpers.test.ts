@@ -81,7 +81,7 @@ describe("the tenant context", () => {
 });
 
 describe("registerTenantTool", () => {
-  const config = { title: "t", description: "d", outputSchema: z.object({}), annotations: {} };
+  const config = { title: "t", description: "d", outputSchema: z.object({}), annotations: {}, access: "read" as const };
   const handler = async () => ({ content: [] });
 
   it("accepts a strict input schema", () => {

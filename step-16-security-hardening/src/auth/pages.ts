@@ -12,6 +12,8 @@
  * shown with textContent, so there is nothing to escape and nothing to inject.
  */
 
+import { SCOPE_DESCRIPTIONS } from "./scopes";
+
 export const PAGE_PATHS = ["/sign-in", "/select-company", "/consent", "/accept-invitation"] as const;
 export type PagePath = (typeof PAGE_PATHS)[number];
 
@@ -181,17 +183,46 @@ document.getElementById("continue").addEventListener("click", async () => {
 });`,
   },
 
+  // Anyone can register an app with its own name and return address (Dynamic
+  // Client Registration is open), so this page shows what the person needs to
+  // decide: the app's name, WHERE it will send them back to, and what it may do.
+  // The name is the app's own claim and the host is not: the host comes from the
+  // signed query Better Auth built after matching it to the app's registration.
+  // SECURITY.md R4.
   "/consent": {
     title: "Allow access?",
     html: `
-<p>An AI app wants to read your company's sales data on your behalf.</p>
-<p class="muted">App: <code id="client"></code><br>Access: <code id="scope"></code></p>
+<p>An AI app wants to use your company's sales data on your behalf.</p>
+<p>App name: <strong id="client-name">checking…</strong><br>
+After you answer, it will send you to: <code id="redirect"></code></p>
+<p class="muted">Anyone can choose any app name, so check the address above. Allow only if you started this connection yourself, from an app you use. If you didn't, choose Deny.</p>
+<p>It will be able to:</p>
+<ul id="scopes"></ul>
+<p class="muted">App ID: <code id="client"></code></p>
 <button type="button" id="allow">Allow</button>
 <button type="button" id="deny">Deny</button>`,
     script: `
+const SCOPE_WORDS = ${JSON.stringify(SCOPE_DESCRIPTIONS)};
 const params = new URLSearchParams(location.search);
-document.getElementById("client").textContent = params.get("client_id") || "unknown";
-document.getElementById("scope").textContent = params.get("scope") || "";
+const clientId = params.get("client_id") || "";
+document.getElementById("client").textContent = clientId || "unknown";
+
+let redirectHost = "an address we couldn't read";
+try { redirectHost = new URL(params.get("redirect_uri") || "").host || redirectHost; } catch (e) {}
+document.getElementById("redirect").textContent = redirectHost;
+
+for (const scope of (params.get("scope") || "").split(" ").filter(Boolean)) {
+  const item = document.createElement("li");
+  item.textContent = SCOPE_WORDS[scope] || "use a permission we don't recognise (" + scope + ")";
+  document.getElementById("scopes").append(item);
+}
+
+// The signed-in user may read an app's public details: its name.
+fetch("/api/auth/oauth2/public-client?client_id=" + encodeURIComponent(clientId), { credentials: "same-origin", headers: { Accept: "application/json" } })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((client) => { document.getElementById("client-name").textContent = (client && client.client_name) || "no name given"; })
+  .catch(() => { document.getElementById("client-name").textContent = "no name given"; });
+
 const answer = (accept) => async () => {
   try { follow(await post("/oauth2/consent", { accept })); } catch (e) { showError(e.message); }
 };

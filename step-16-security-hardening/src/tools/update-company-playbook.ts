@@ -3,7 +3,7 @@ import * as z from "zod";
 import { setCompanyPlaybook } from "../company/playbook";
 import { CompanyPlaybookSchema, PLAYBOOK_LIMITS } from "../sales/playbook";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, withStorage } from "./errors";
 
 // No control characters: the values are stored as plain data and shown to the model quoted.
 const noControl = (s: string) => !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(s);
@@ -41,6 +41,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void
         "Members who call it get an error saying they need an admin. Returns the playbook after the change.",
       inputSchema,
       outputSchema: CompanyPlaybookSchema,
+      access: "admin",
       annotations: {
         // It overwrites the old values, which aren't kept: destructive. The same call twice leaves the same playbook: idempotent.
         readOnlyHint: false,
@@ -52,9 +53,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void
     async (args, tenant) => {
       // Checked on the server on every call, with the role read from D1 for this request.
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can change the company's playbook, and you are a member. Nothing was changed. Ask an admin in your company to make the change.",
-        );
+        return adminOnlyError();
       }
       return withStorage("update_company_playbook", "Nothing was changed; try again in a moment.", async () => {
         const playbook = await setCompanyPlaybook(env, tenant, args);

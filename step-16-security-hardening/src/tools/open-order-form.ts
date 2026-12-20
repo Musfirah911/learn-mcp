@@ -32,6 +32,7 @@ export function registerOpenOrderForm(server: McpServer, env: Env): void {
       inputSchema: z.strictObject({}),
       outputSchema,
       ui: { resourceUri: ORDER_FORM_URI },
+      access: "read",
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (_args, tenant) =>

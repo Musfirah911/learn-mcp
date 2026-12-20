@@ -58,6 +58,7 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
         "To explain the tables use describe_schema; to show how the old flat spreadsheet would have answered, use compare_designs.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

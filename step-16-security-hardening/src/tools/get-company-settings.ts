@@ -24,6 +24,7 @@ export function registerGetCompanySettings(server: McpServer, env: Env): void {
         `Months are numbers, 1 = ${MONTHS[0]}.`,
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

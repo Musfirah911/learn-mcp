@@ -12,6 +12,9 @@ export type ToolResult = {
 
 export type RpcError = { code: number; message: string; data?: unknown };
 
+/** What a member is told by every tool only an admin may use (SECURITY.md section 7, "403: admins only"). */
+export const ADMIN_ONLY_TEXT = "Only a company admin can do this, and you are a member. Nothing was changed. Ask an admin in your company.";
+
 let nextId = 1;
 
 // /mcp needs a token now. Each test file has its own database, so each file

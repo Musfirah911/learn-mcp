@@ -60,6 +60,7 @@ export function registerListRecentEvents(server: McpServer, env: Env): void {
         "For a reached target you may offer a sales report for that year so far, and start it only after the user says yes.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ event, limit }, tenant) => {

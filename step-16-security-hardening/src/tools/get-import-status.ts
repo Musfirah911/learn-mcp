@@ -70,6 +70,7 @@ export function registerGetImportStatus(server: McpServer, env: Env): void {
         "To fix failed rows, the user corrects them and imports just those rows in a new file.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

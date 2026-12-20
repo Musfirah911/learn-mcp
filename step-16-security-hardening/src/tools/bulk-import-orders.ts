@@ -6,7 +6,7 @@ import { CSV_COLUMNS, MAX_CSV_BYTES, MAX_ROWS } from "../imports/schema";
 import { insertImport, stopImport } from "../imports/store";
 import { tenantEnvelope } from "../tenant/keys";
 import { registerTenantTool } from "../tenant/tool";
-import { storageError, toolError } from "./errors";
+import { adminOnlyError, storageError, toolError } from "./errors";
 
 const HEADER = CSV_COLUMNS.join(",");
 
@@ -45,6 +45,7 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
         "If the file's shape is wrong, nothing is queued and the error says what to fix.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // It writes, but only adds orders: it never changes or deletes one.
         // Not idempotent: the same call twice starts two imports. It touches
@@ -59,9 +60,7 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
       // Checked on the server, on every call, with the role the guard read
       // from D1 for this request. The consumer checks it again for each message.
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can import orders in bulk, and you are a member. Nothing was imported. Ask an admin in your company to run the import.",
-        );
+        return adminOnlyError();
       }
 
       const parsed = parseImportCsv(csv);

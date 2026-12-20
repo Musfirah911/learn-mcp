@@ -45,6 +45,7 @@ export function registerDescribeSchema(server: McpServer, env: Env): void {
         "It returns structure, not sales figures: for those use answer_business_question.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

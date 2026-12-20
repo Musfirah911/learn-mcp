@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withOwnerDb } from "../db";
-import { type ToolResult, callToolAs, orgIdOf, postRpc } from "../helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, orgIdOf, postRpc } from "../helpers";
 import { type SignedInUser, signInWithOAuth } from "../oauth";
 
 // The company tools through /mcp with real tokens: list_my_companies, the
@@ -130,7 +130,7 @@ describe("company settings", () => {
 
     const result = await callToolAs(member.accessToken, "update_company_settings", { currency: "EUR" });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/^Forbidden \(403\): only a company admin/);
+    expect(text(result)).toBe(ADMIN_ONLY_TEXT);
     expect(result.structuredContent).toBeUndefined();
 
     // A member may still read them, and they are unchanged.
@@ -231,7 +231,7 @@ describe("invite_member", () => {
     await demote(member.userId);
     const result = await callToolAs(member.accessToken, "invite_member", { email: "someone@example.com" });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/^Forbidden \(403\): only a company admin can invite/);
+    expect(text(result)).toBe(ADMIN_ONLY_TEXT);
     const row = await testEnv.AUTH_DB.prepare(`SELECT 1 FROM "invitation" WHERE "email" = 'someone@example.com'`).first();
     expect(row).toBeNull();
   });
@@ -319,7 +319,7 @@ describe("remove_member", () => {
     await demote(member.userId);
     const result = await callToolAs(member.accessToken, "remove_member", { email: "anyone@example.com" });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/^Forbidden \(403\): only a company admin can remove/);
+    expect(text(result)).toBe(ADMIN_ONLY_TEXT);
   });
 
   it("removes a member, whose very next call is refused with the same token", async () => {

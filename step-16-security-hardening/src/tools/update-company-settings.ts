@@ -3,7 +3,7 @@ import * as z from "zod";
 import { setCompanySettings } from "../company/settings";
 import { CompanySettingsSchema } from "../sales/settings";
 import { registerTenantTool } from "../tenant/tool";
-import { toolError, withStorage } from "./errors";
+import { adminOnlyError, toolError, withStorage } from "./errors";
 import { currencyInput, describeSettings, monthInput, thresholdInput } from "./settings-inputs";
 
 // Only the three values an admin may change, each optional; at least one.
@@ -32,6 +32,7 @@ export function registerUpdateCompanySettings(server: McpServer, env: Env): void
         "Confirm the new values with the user before calling. Members who call it get an error saying they need an admin. Returns the settings after the change.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         // It overwrites the old values, which aren't kept anywhere, so it is
         // destructive. The same call twice leaves the same settings: idempotent.
@@ -45,9 +46,7 @@ export function registerUpdateCompanySettings(server: McpServer, env: Env): void
       // Checked on the server, on every call, with the role the guard read from
       // D1 for this request. A member who knows the tool's name gets this.
       if (tenant.role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can change the company's settings, and you are a member. Nothing was changed. Ask an admin in your company to make the change.",
-        );
+        return adminOnlyError();
       }
 
       return withStorage("update_company_settings", "Nothing was changed; try again in a moment.", async () => {

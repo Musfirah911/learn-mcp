@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { COMPARABLE_QUESTIONS } from "../../src/sales/questions";
-import { type ToolResult, callToolAs, orgIdOf, postRpc, rpcReply } from "../helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, orgIdOf, postRpc, rpcReply } from "../helpers";
 import { type SignedInUser, signInWithOAuth } from "../oauth";
 
 // Negative tests for the tenant context, through /mcp with real tokens: a
@@ -83,7 +83,7 @@ describe("a demoted admin", () => {
 
     const result = await callToolAs(demoted.accessToken, "list_company_members");
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toMatch(/^Forbidden \(403\)/);
+    expect(result.content[0]?.text).toBe(ADMIN_ONLY_TEXT);
     expect(result.structuredContent).toBeUndefined();
   });
 });

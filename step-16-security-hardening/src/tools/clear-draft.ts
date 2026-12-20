@@ -17,6 +17,7 @@ export function registerClearDraft(server: McpServer, _env: Env): void {
         "It does not touch orders already submitted. It is also how to abandon a draft whose submit result is unknown.",
       inputSchema: z.strictObject({}),
       outputSchema: draftSchema,
+      access: "write",
       annotations: {
         // Deletes the draft's contents for good, but it is safe to repeat.
         readOnlyHint: false,

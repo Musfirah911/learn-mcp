@@ -120,6 +120,7 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
         "The order form from open_order_form calls this same tool when the user submits it.",
       inputSchema,
       outputSchema,
+      access: "write",
       annotations: {
         // It writes, but only adds: it never changes or deletes an existing
         // order. Not idempotent: the same call twice makes two orders. It

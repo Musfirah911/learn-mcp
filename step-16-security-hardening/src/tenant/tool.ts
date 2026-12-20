@@ -1,13 +1,16 @@
-import type {
-  CallToolResult,
-  McpServer,
-  ServerContext,
-  ToolAnnotations,
-  ToolCallback,
+import {
+  type CallToolResult,
+  type McpServer,
+  type ScopeChallengeHandler,
+  type ServerContext,
+  type ToolAnnotations,
+  type ToolCallback,
+  requireScopes,
 } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type * as z from "zod";
 import { env } from "cloudflare:workers";
+import { ACCESS_SCOPE, type ToolAccess, insufficientScopeMessage } from "../auth/scopes";
 import { rateLimitError } from "../tools/rate-limit";
 import { type TenantContext, requireTenant } from "./context";
 
@@ -30,6 +33,12 @@ export type TenantToolConfig<I extends StrictInput, O extends z.ZodObject> = {
   inputSchema: I;
   outputSchema: O;
   annotations: ToolAnnotations;
+  /**
+   * Which scope a connection needs to call this tool: "read", "write" or
+   * "admin" (src/auth/scopes.ts). Required, so a new tool can't skip it.
+   * This is the app's permission; an admin tool still checks the user's role.
+   */
+  access: ToolAccess;
   /** A ui:// widget the host renders with this tool's result (MCP Apps). The text result stays for hosts without it. */
   ui?: { resourceUri: string };
 };
@@ -41,9 +50,26 @@ export type TenantToolHandler<I extends StrictInput> = (
 ) => Promise<CallToolResult>;
 
 /**
+ * The scope check for one access class. The SDK runs it before the tool is
+ * called (tools/call only) and answers 403 with a WWW-Authenticate
+ * `insufficient_scope` challenge when the token lacks the scope, which is how
+ * a client learns it can ask the user for more. requireScopes does the check
+ * (every scope it names must be in the token); it can't word the message, so
+ * we add the plain-language one from SECURITY.md section 7.
+ */
+export function scopeGate(access: ToolAccess): ScopeChallengeHandler {
+  const check = requireScopes(ACCESS_SCOPE[access]);
+  return async (context) => {
+    const challenge = await check(context);
+    return challenge && { ...challenge, errorDescription: insufficientScopeMessage(access) };
+  };
+}
+
+/**
  * Registers a tool that runs for the caller's company. Every tool in
  * src/tools/ goes through here, never server.registerTool directly, so every
  * tool:
+ *   - needs the scope its `access` names (a 403 before the handler runs),
  *   - gets the tenant context the guard resolved for this request (and fails
  *     closed if there is none),
  *   - writes exactly one log line per call: company, user, request, tool,
@@ -98,7 +124,8 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   // ToolCallback<I> is a conditional type, and TypeScript can't work it out
   // for a generic I, so this one cast says what is true: the SDK validates the
   // arguments against config.inputSchema (this same I) before calling back.
-  const { ui, ...base } = config;
+  const { ui, access, ...rest } = config;
+  const base = { ...rest, scopeChallenge: scopeGate(access) };
   if (ui) {
     // registerAppTool sets _meta.ui.resourceUri and the older "ui/resourceUri" key some hosts still read.
     registerAppTool(server, name, { ...base, _meta: { ui: { resourceUri: ui.resourceUri } } }, callback as ToolCallback<I>);

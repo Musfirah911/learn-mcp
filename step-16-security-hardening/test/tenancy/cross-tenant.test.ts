@@ -11,7 +11,7 @@ import { TenantContextSchema } from "../../src/tenant/context";
 import { tenantKey } from "../../src/tenant/keys";
 import { withOwnerDb } from "../db";
 import { type ToolResult, callToolAs, orgIdOf, postRpc } from "../helpers";
-import { type SignedInUser, signInWithOAuth } from "../oauth";
+import { ALL_SCOPES, type SignedInUser, signInWithOAuth } from "../oauth";
 import { setTenant } from "../tenants";
 
 // The cross-tenant suite (TENANCY.md section 7).
@@ -595,7 +595,8 @@ async function connect(email: string, pick?: string): Promise<Connect> {
     response_type: "code",
     client_id: clientId,
     redirect_uri: `${ORIGIN}/callback`,
-    scope: "openid",
+    // Every /mcp scope, as a connecting app asks for them: the tokens below call tools.
+    scope: ALL_SCOPES,
     code_challenge: challenge,
     code_challenge_method: "S256",
     state: "s",

@@ -46,6 +46,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
         "and only recommend products this tool returned. If abstained is true, say nothing matched.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ query, limit }, tenant) => {

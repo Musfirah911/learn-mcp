@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { errorCode } from "../db/client";
-import { toolError } from "./errors";
+import { adminOnlyError, toolError } from "./errors";
 
 /** A company's member list can be long; one page is plenty for a chat. */
 const MAX_MEMBERS = 100;
@@ -33,6 +33,7 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
         "Admins only. Lists the people in the user's company, with each person's name, email, role (admin or member) and when they joined. Use it when an admin asks who is in their company or team, or what role someone has. Members who call it get an error saying they need an admin.",
       inputSchema,
       outputSchema,
+      access: "admin",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -47,9 +48,7 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
       // the database for this request. Hiding the tool from members wouldn't be
       // enough: anyone who knows its name can still call it.
       if (role !== "admin") {
-        return toolError(
-          "Forbidden (403): only a company admin can list the company's members, and you are a member. Ask an admin in your company to look this up, or to make you an admin.",
-        );
+        return adminOnlyError();
       }
 
       let rows;

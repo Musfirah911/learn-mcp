@@ -13,6 +13,19 @@ export function toolError(text: string) {
 }
 
 /**
+ * What a member gets from a tool only a company admin may use (SECURITY.md
+ * section 7, "403: admins only"). One sentence for every such tool, so a member
+ * hears the same words wherever they are refused. It is a tool error result,
+ * like every other expected refusal here, so the model can read it and tell
+ * the user what to do next.
+ */
+export const ADMIN_ONLY_MESSAGE = "Only a company admin can do this, and you are a member. Nothing was changed. Ask an admin in your company.";
+
+export function adminOnlyError() {
+  return toolError(ADMIN_ONLY_MESSAGE);
+}
+
+/**
  * For a storage failure (the database unreachable, a timeout, a failed query):
  * logs the real error for us (Workers observability keeps it) and gives the
  * model a short, safe message with what to do, instead of the internal error

@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildImportMessages, parseImportCsv } from "../src/imports/csv";
 import { type ImportMessage, ImportMessageSchema, MAX_CSV_BYTES, MAX_ROWS } from "../src/imports/schema";
 import { asConnector } from "./db";
-import { callToolAs, orgIdOf } from "./helpers";
+import { ADMIN_ONLY_TEXT, callToolAs, orgIdOf } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // bulk_import_orders: the producer side of the order-imports queue. The
@@ -182,7 +182,7 @@ describe("bulk_import_orders through /mcp", () => {
     const { spy } = spyOnQueue();
     const result = (await callToolAs(member.accessToken, "bulk_import_orders", { csv: csvOf([line(1)]) })) as Result;
     expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toMatch(/^Forbidden \(403\): only a company admin can import orders in bulk/);
+    expect(result.content[0]!.text).toBe(ADMIN_ONLY_TEXT);
     expect(result.structuredContent).toBeUndefined();
     expect(spy).not.toHaveBeenCalled();
     expect(await importsOf(memberOrg)).toEqual([]);

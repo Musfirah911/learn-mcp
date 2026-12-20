@@ -1,4 +1,5 @@
 import { env, exports } from "cloudflare:workers";
+import { RESOURCE_SCOPES } from "../src/auth/scopes";
 import { ensureTenant } from "./tenants";
 
 /**
@@ -17,9 +18,13 @@ const ORIGIN = "http://localhost";
 const REDIRECT_URI = `${ORIGIN}/callback`;
 const RESOURCE = `${ORIGIN}/mcp`;
 
-export type SignedInUser = { email: string; userId: string; accessToken: string };
+export type SignedInUser = { email: string; userId: string; accessToken: string; scope: string };
 
-export async function signInWithOAuth(email: string, password = "test-password-123"): Promise<SignedInUser> {
+/** What a connected app asks for by default: every /mcp scope, as the 401 challenge tells it to. */
+export const ALL_SCOPES = ["openid", "offline_access", ...RESOURCE_SCOPES].join(" ");
+
+/** `scope` is the space-separated list the app asks for; the token holds what the user approves. */
+export async function signInWithOAuth(email: string, password = "test-password-123", scope = ALL_SCOPES): Promise<SignedInUser> {
   // 1. Sign up, or sign in if this test file already created the user.
   let response = await authPost("/sign-up/email", { name: email.split("@")[0], email, password });
   if (response.status !== 200) response = await authPost("/sign-in/email", { email, password });
@@ -54,7 +59,7 @@ export async function signInWithOAuth(email: string, password = "test-password-1
     response_type: "code",
     client_id: clientId,
     redirect_uri: REDIRECT_URI,
-    scope: "openid offline_access",
+    scope,
     code_challenge: challenge,
     code_challenge_method: "S256",
     state: "test-state",
@@ -91,9 +96,9 @@ export async function signInWithOAuth(email: string, password = "test-password-1
     }),
   });
   await expectOk(response, "token exchange");
-  const { access_token: accessToken } = (await response.json()) as { access_token: string };
+  const { access_token: accessToken, scope: granted } = (await response.json()) as { access_token: string; scope?: string };
 
-  return { email, userId: user.id, accessToken };
+  return { email, userId: user.id, accessToken, scope: granted ?? "" };
 }
 
 function workerFetch(input: string | URL, init?: RequestInit): Promise<Response> {

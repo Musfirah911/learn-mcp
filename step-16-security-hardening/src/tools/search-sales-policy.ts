@@ -53,6 +53,7 @@ export function registerSearchSalesPolicy(server: McpServer, env: Env): void {
         "Search matches meaning, not exact amounts or codes, so read the cited rule for the actual number.",
       inputSchema,
       outputSchema,
+      access: "read",
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question }, tenant) => {

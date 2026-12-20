@@ -15,7 +15,7 @@ import {
   readReport,
 } from "../src/reports/store";
 import { asConnector, withOwnerDb } from "./db";
-import { type ToolResult, callToolAs, orgIdOf } from "./helpers";
+import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, orgIdOf } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // The year-end sales report: a durable Cloudflare Workflow started, checked and
@@ -217,7 +217,7 @@ describe("a report is built from real sales, approved by an admin and published"
         expect(await statusOf(member, reportId)).toMatchObject({ state: "awaiting_approval" });
         const refused = await callToolAs(member.accessToken, "approve_report", { report_id: reportId });
         expect(refused.isError).toBe(true);
-        expect(text(refused)).toMatch(/^Only a company admin can approve a report/);
+        expect(text(refused)).toBe(ADMIN_ONLY_TEXT);
         expect((await snapshot(orgId, reportId)).status).toBe("awaiting_approval");
 
         // An admin approves. The tool only sends the event: the Workflow publishes.
