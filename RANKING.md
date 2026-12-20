@@ -2,7 +2,7 @@
 
 <img src="assets/ranking-hero-2026-12-08-dark.png" alt="AI Examination Board. Official All Pakistan AI Talent Ranking: All Pakistan FDE and AI-Native Startup Founders Ranking. Pakistan’s proven AI builders for a global economy. Get deployed as an FDE, launch your AI-native startup, get hired. MCP Apps, Self Improving AI Workers, AI-Native Founders Academy, Universal AI Apps and AI-Native Unicorns, Certification Exams." width="100%">
 
-**Ranking snapshot: December 19, 2026, 6:15 PM (PKT).** Results from **The AI Examination Board**.
+**Ranking snapshot: December 20, 2026, 8:50 AM (PKT).** Results from **The AI Examination Board**.
 
 ## Current Ranking
 
@@ -10,7 +10,7 @@ The AI Examination Board reviewed each submitted fork step by step. Each bootcam
 
 | Rank | Name | Total | [CCDV-F exam](https://anthropic-partners.skilljar.com/claude-certified-developer-foundations-certification)† | [MCP Apps (Part I)](https://github.com/panaversity/learn-mcp) | [AI Workers (Part II)](https://github.com/panaversity/learn-self-improving-workers) | [Founders Academy](https://github.com/panaversity/learn-ai-native-startup) | [Ambient AI Workers](https://github.com/panaversity/learn-ambient-ai-workers) | [Composable AI Workers](https://github.com/panaversity/learn-composable-ai-workers) | [Physical AI Workers](https://github.com/panaversity/learn-physical-ai) | Last graded |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 🥇 1 | [Quratulain Bilal](https://github.com/Quratulain-bilal) | **2385** | – | 800\* | – | 830 | 755 | – | – | December 19, 2026 |
+| 🥇 1 | [Quratulain Bilal](https://github.com/Quratulain-bilal) | **2405** | – | 800\* | – | 850 | 755 | – | – | December 20, 2026 |
 | 🥈 2 | [Muhammad Junaid](https://github.com/mjunaidca) | **1706** | 776 | 930 | – | – | – | – | – | December 17, 2026 |
 | 🥉 3 | [Shabana Haider Ali](https://github.com/ShabanaHaider) | **980** | – | 980 | – | – | – | – | – | December 19, 2026 |
 | 🥉 3 | [Syeda Hafsa Fatima Ali Naqvi](https://github.com/hafsasyeda019-lgtm) | **980** | – | 980 | – | – | – | – | – | December 19, 2026 |
@@ -83,6 +83,8 @@ The AI Examination Board reviewed each submitted fork step by step. Each bootcam
 **Special mention:** **Quratulain Bilal** was the first learner to submit the bootcamp. Read how she did it for $0 of new spending in [The Quratulain Zero-Cost AI Workflow](docs/quratulain-zero-cost-ai-workflow.md).
 
 Congratulations to all sixty-five. Every learner on this list built and deployed real remote MCP servers with sign-in and a multi-tenant database, and most took their work all the way to a capstone. You cannot learn to drive by reading about it, and these learners learned by building.
+
+> **Note (December 20, 2026):** steps that only wait on calendar time (a week away, a month of usage) no longer cost marks. Quratulain Bilal’s Founders Academy grade was rechecked under this rule, from 830 to 850, which takes her Total to 2405. No other grade changed.
 
 > **Note (December 17, 2026):** certification exam scores now count toward the Total, starting with CCDV-F (Claude Certified Developer – Foundations). Muhammad Junaid’s pass with 776 takes his Total to 1706. No bootcamp grade changed.
 
