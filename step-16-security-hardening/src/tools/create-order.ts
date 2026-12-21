@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { publishEvents } from "../events/emit";
 import { tenantEnvelope } from "../tenant/keys";
@@ -47,6 +48,7 @@ const inputSchema = z.strictObject({
     .date({ error: "order_date must be a date written YYYY-MM-DD." })
     .optional()
     .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -121,6 +123,11 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "write",
+      confirm: {
+        word: "ORDER",
+        describe: ({ customer, items, order_date }) =>
+          `Create a real sales order for ${customer} dated ${order_date ?? "today (UTC)"}: ${items.map((item) => `${item.quantity} x ${item.product}`).join(", ")}. Each line is charged the product's current catalog price. Every confirmed call creates one more order, and an order can't be deleted here.`,
+      },
       annotations: {
         // It writes, but only adds: it never changes or deletes an existing
         // order. Not idempotent: the same call twice makes two orders. It

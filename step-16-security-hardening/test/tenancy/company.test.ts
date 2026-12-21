@@ -123,7 +123,7 @@ describe("company settings", () => {
     expect(await testEnv.SETTINGS_CACHE.get(cacheKey(adminOrg), "json")).toMatchObject({ orgId: adminOrg, currency: "USD" });
   });
 
-  it("refuses a member's update with a 403, and changes nothing", async () => {
+  it("refuses a member's update with the admins-only tool error, and changes nothing", async () => {
     const member = await signInWithOAuth("company-member@example.com");
     const memberOrg = await orgIdOf(member.userId);
     await demote(member.userId);
@@ -226,7 +226,7 @@ const invitationIdOf = (result: ToolResult) =>
   new URL((result.structuredContent as { accept_url: string }).accept_url).searchParams.get("id")!;
 
 describe("invite_member", () => {
-  it("refuses a member with a 403 and makes no invitation", async () => {
+  it("refuses a member with the admins-only tool error and makes no invitation", async () => {
     const member = await signInWithOAuth("invite-member-only@example.com");
     await demote(member.userId);
     const result = await callToolAs(member.accessToken, "invite_member", { email: "someone@example.com" });
@@ -314,7 +314,7 @@ describe("accepting an invitation on /accept-invitation", () => {
 // ------------------------------------------------------------ remove_member
 
 describe("remove_member", () => {
-  it("refuses a member with a 403", async () => {
+  it("refuses a member with the admins-only tool error", async () => {
     const member = await signInWithOAuth("remove-member-only@example.com");
     await demote(member.userId);
     const result = await callToolAs(member.accessToken, "remove_member", { email: "anyone@example.com" });

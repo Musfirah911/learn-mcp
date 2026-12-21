@@ -67,6 +67,9 @@ export default defineConfig({
 			}),
 			// A secret: its value is never in this file (.dev.vars locally, `cf workers secrets update` deployed).
 			BETTER_AUTH_SECRET: bindings.secret(),
+			// Seals the confirmation a destructive tool asks for (src/confirm/gate.ts): an HMAC key, at least 32 bytes.
+			// Its own secret, never BETTER_AUTH_SECRET, because steps 13 and 15 share that one.
+			REQUEST_STATE_SECRET: bindings.secret(),
 			AI: bindings.ai({}),
 			// Producer: bulk_import_orders sends import messages with env.ORDER_IMPORTS.sendBatch(...).
 			ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-16-order-imports" }),

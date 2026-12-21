@@ -1,5 +1,6 @@
 import {
   type CallToolResult,
+  type InputRequiredResult,
   type McpServer,
   type ScopeChallengeHandler,
   type ServerContext,
@@ -11,6 +12,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type * as z from "zod";
 import { env } from "cloudflare:workers";
 import { ACCESS_SCOPE, type ToolAccess, insufficientScopeMessage } from "../auth/scopes";
+import { CONFIRMATION_TOKEN, type ConfirmConfig, confirmGate } from "../confirm/gate";
 import { rateLimitError } from "../tools/rate-limit";
 import { type TenantContext, requireTenant } from "./context";
 
@@ -39,6 +41,14 @@ export type TenantToolConfig<I extends StrictInput, O extends z.ZodObject> = {
    * This is the app's permission; an admin tool still checks the user's role.
    */
   access: ToolAccess;
+  /**
+   * Makes the server, not the model, check that the user agreed (src/confirm/gate.ts):
+   * the call is answered with a question first, and runs only for a sealed
+   * confirmation from this user for these arguments. Required for every tool
+   * with destructiveHint true, and the input schema must then include
+   * confirmationTokenField as confirmation_token.
+   */
+  confirm?: ConfirmConfig<z.output<I>>;
   /** A ui:// widget the host renders with this tool's result (MCP Apps). The text result stays for hosts without it. */
   ui?: { resourceUri: string };
 };
@@ -70,6 +80,7 @@ export function scopeGate(access: ToolAccess): ScopeChallengeHandler {
  * src/tools/ goes through here, never server.registerTool directly, so every
  * tool:
  *   - needs the scope its `access` names (a 403 before the handler runs),
+ *   - if it is destructive, passes the confirmation gate before anything runs,
  *   - gets the tenant context the guard resolved for this request (and fails
  *     closed if there is none),
  *   - writes exactly one log line per call: company, user, request, tool,
@@ -88,14 +99,47 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   if (!isStrict(config.inputSchema)) {
     throw new Error(`${name}: the input schema must be z.strictObject, so unknown arguments are refused.`);
   }
-  const callback = async (args: z.output<I>, ctx: ServerContext): Promise<CallToolResult> => {
+  // A destructive tool can't be registered without the gate, so adding one can't skip the confirmation.
+  if (config.annotations.destructiveHint === true && !config.confirm) {
+    throw new Error(`${name}: a destructive tool must set confirm, so the server asks the user before it runs.`);
+  }
+  if (config.confirm && !(CONFIRMATION_TOKEN in config.inputSchema.shape)) {
+    throw new Error(`${name}: a tool with confirm must have a ${CONFIRMATION_TOKEN} field in its input schema (confirmationTokenField).`);
+  }
+  const callback = async (input: z.output<I>, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
     const tenant = requireTenant(ctx);
     const started = Date.now();
-    let outcome: "ok" | "error" | "exception" = "exception";
+    let outcome: "ok" | "asked" | "error" | "exception" = "exception";
     try {
-      // Every tool that isn't read-only is a write tool, and writes are counted
-      // per user. Doing it here means a new write tool can't forget it.
-      if (config.annotations.readOnlyHint === false) {
+      // The confirmation token is the gate's, not the tool's: the handler never sees it.
+      const { [CONFIRMATION_TOKEN]: token, ...withoutToken } = input as Record<string, unknown>;
+      const args = withoutToken as z.output<I>;
+
+      // Every tool that isn't read-only is a write tool, and writes are counted per user. A tool that asks
+      // is counted when it asks (before the question is worked out, which can read the database), and a
+      // confirmed call isn't counted a second time. Doing it here means a new write tool can't forget it.
+      const isWrite = config.annotations.readOnlyHint === false;
+      let counted = false;
+      if (config.confirm) {
+        const gate = await confirmGate({
+          secret: env.REQUEST_STATE_SECRET,
+          tool: name,
+          access: config.access,
+          confirm: config.confirm,
+          args,
+          token: typeof token === "string" ? token : undefined,
+          tenant,
+          ctx,
+          ...(isWrite ? { beforeAsk: () => rateLimitError(env, tenant) } : {}),
+        });
+        if (!gate.proceed) {
+          outcome = gate.outcome;
+          return gate.result;
+        }
+        counted = gate.confirmed;
+      }
+
+      if (isWrite && !counted) {
         const limited = await rateLimitError(env, tenant);
         if (limited) {
           outcome = "error";
@@ -124,7 +168,8 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   // ToolCallback<I> is a conditional type, and TypeScript can't work it out
   // for a generic I, so this one cast says what is true: the SDK validates the
   // arguments against config.inputSchema (this same I) before calling back.
-  const { ui, access, ...rest } = config;
+  // confirm is ours: the SDK is not told about it.
+  const { ui, access, confirm: _confirm, ...rest } = config;
   const base = { ...rest, scopeChallenge: scopeGate(access) };
   if (ui) {
     // registerAppTool sets _meta.ui.resourceUri and the older "ui/resourceUri" key some hosts still read.

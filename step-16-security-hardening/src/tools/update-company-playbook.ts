@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { setCompanyPlaybook } from "../company/playbook";
+import { CONFIRMATION_TOKEN, confirmationTokenField } from "../confirm/gate";
 import { CompanyPlaybookSchema, PLAYBOOK_LIMITS } from "../sales/playbook";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, withStorage } from "./errors";
@@ -22,8 +23,10 @@ const inputSchema = z
       .max(PLAYBOOK_LIMITS.steps)
       .optional()
       .describe(`The sign-off steps in order, at most ${PLAYBOOK_LIMITS.steps}, each up to ${PLAYBOOK_LIMITS.stepChars} characters. Replaces the whole list; an empty list clears it.`),
+    confirmation_token: confirmationTokenField,
   })
-  .refine((args) => Object.values(args).some((v) => v !== undefined), {
+  // The confirmation token isn't a playbook value, so it doesn't count as something to change.
+  .refine((args) => Object.entries(args).some(([key, v]) => key !== CONFIRMATION_TOKEN && v !== undefined), {
     error: "Give at least one of monthly_revenue_target, product_terms or signoff_steps to change.",
   });
 
@@ -42,6 +45,23 @@ export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void
       inputSchema,
       outputSchema: CompanyPlaybookSchema,
       access: "admin",
+      confirm: {
+        word: "PLAYBOOK",
+        describe: ({ monthly_revenue_target, product_terms, signoff_steps }) => {
+          // The text is the admin's own, shown back to them; cut so the question stays short.
+          const clip = (text: string) => (text.length > 200 ? `${text.slice(0, 200)}...` : text);
+          const changes = [
+            monthly_revenue_target !== undefined ? `the monthly revenue target to ${monthly_revenue_target}` : null,
+            product_terms !== undefined ? (product_terms === "" ? "the product terms to nothing (cleared)" : `the product terms to "${clip(product_terms)}"`) : null,
+            signoff_steps !== undefined
+              ? signoff_steps.length === 0
+                ? "the sign-off steps to nothing (cleared)"
+                : `the sign-off steps to ${signoff_steps.map((step, i) => `${i + 1}. ${clip(step)}`).join(" ")}`
+              : null,
+          ].filter((change) => change !== null);
+          return `Change your company's playbook: set ${changes.join("; ")}. The old values are replaced and aren't kept, and apps will ask each user to approve the playbook skill again.`;
+        },
+      },
       annotations: {
         // It overwrites the old values, which aren't kept: destructive. The same call twice leaves the same playbook: idempotent.
         readOnlyHint: false,

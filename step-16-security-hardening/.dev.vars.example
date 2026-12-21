@@ -6,6 +6,12 @@
 # The deployed Worker gets its own with `npx cf workers secrets update BETTER_AUTH_SECRET`.
 BETTER_AUTH_SECRET=replace-with-a-random-32-byte-secret
 
+# Seals the confirmation that destructive tools ask for (an HMAC key, at least 32 bytes). Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Use a different value from BETTER_AUTH_SECRET. The deployed Worker gets its own with
+# `npx cf workers secrets update REQUEST_STATE_SECRET`.
+REQUEST_STATE_SECRET=replace-with-another-random-32-byte-secret
+
 # Overrides the deployed URL in wrangler.jsonc while running locally.
 BETTER_AUTH_URL=http://localhost:8787
 

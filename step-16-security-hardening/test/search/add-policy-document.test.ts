@@ -60,7 +60,7 @@ describe("add_policy_document", () => {
     expect(await stored(otherOrg, "scoped")).toEqual([]);
   });
 
-  it("refuses a member with a 403 and stores nothing", async () => {
+  it("refuses a member with the admins-only tool error and stores nothing", async () => {
     const r = await add(member, { document: "member-doc", text: V2 });
     expect(r.isError).toBe(true);
     expect(r.content[0]!.text).toBe(ADMIN_ONLY_TEXT);

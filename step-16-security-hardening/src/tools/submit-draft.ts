@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { publishEvents } from "../events/emit";
 import { createOrder } from "../sales/create-order";
@@ -27,6 +28,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
           .date({ error: "order_date must be a date written YYYY-MM-DD." })
           .optional()
           .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
+        confirmation_token: confirmationTokenField,
       }),
       outputSchema: z.object({
         order_no: z.string().describe("The order's number, such as SO-2025-0306."),
@@ -35,6 +37,23 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         order: createdOrderSchema.optional().describe("The full order, present when this call created it."),
       }),
       access: "write",
+      confirm: {
+        word: "SUBMIT",
+        describe: async ({ order_date }, tenant) => {
+          const draft = await userState(tenant).getDraft();
+          // With no draft the tool may still answer "already submitted" for one sent a moment ago (that is how a
+          // retry stays safe), so this asks anyway, and says what will then happen.
+          if (!draft) {
+            return "Submit your draft order. There is no draft right now: if you submitted one a moment ago you will be shown that order and no second one is made, otherwise nothing happens.";
+          }
+          // The tool would refuse this, so nobody is asked.
+          if (!draft.customer) {
+            return toolError("The draft has no customer yet. Ask the user who the order is for, then call add_to_draft with customer, and submit again.");
+          }
+          const items = draft.items.map((item) => `${item.quantity} x ${item.product}`).join(", ");
+          return `Submit your draft as a real sales order for ${draft.customer} dated ${order_date ?? "today (UTC)"}: ${items}. Each line is charged the product's current catalog price, and the draft is emptied. An order can't be deleted here.`;
+        },
+      },
       annotations: {
         // It adds an order but never changes or deletes one. Repeating it is
         // safe: the draft's submission is recorded, so the same draft never

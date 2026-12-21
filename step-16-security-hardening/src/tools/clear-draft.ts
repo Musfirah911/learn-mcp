@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { userState } from "../state/stub";
 import { registerTenantTool } from "../tenant/tool";
 import { draftResult, draftSchema } from "./draft-shared";
@@ -15,9 +16,19 @@ export function registerClearDraft(server: McpServer, _env: Env): void {
       description:
         "Throws away the user's whole draft order. This can't be undone, so confirm with the user first. " +
         "It does not touch orders already submitted. It is also how to abandon a draft whose submit result is unknown.",
-      inputSchema: z.strictObject({}),
+      inputSchema: z.strictObject({ confirmation_token: confirmationTokenField }),
       outputSchema: draftSchema,
       access: "write",
+      confirm: {
+        word: "DISCARD",
+        describe: async (_args, tenant) => {
+          const draft = await userState(tenant).getDraft();
+          // Nothing to throw away: the answer the tool itself gives, without asking.
+          if (!draft) return draftResult(null, "There was no draft to discard.");
+          const items = draft.items.map((item) => `${item.quantity} x ${item.product}`).join(", ");
+          return `Discard your whole draft order${draft.customer ? ` for ${draft.customer}` : ""}: ${items || "no products yet"}. This can't be undone. Orders you already submitted are not touched.`;
+        },
+      },
       annotations: {
         // Deletes the draft's contents for good, but it is safe to repeat.
         readOnlyHint: false,

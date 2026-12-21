@@ -15,7 +15,7 @@ import {
 import { insertReport } from "../src/reports/store";
 import { TASKS_EXTENSION, TASKS_NOT_DECLARED, TASK_NOT_FOUND, confirmationKey } from "../src/reports/tasks";
 import { asConnector, withOwnerDb } from "./db";
-import { type RpcError, type ToolResult, callToolAs, orgIdOf, postRpc } from "./helpers";
+import { type RpcError, type ToolResult, callToolAs, orgIdOf, postRpc, postRpcRaw } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // generate_sales_report as an MCP task (Tasks extension, spec 2026-07-28):
@@ -618,27 +618,48 @@ describe("a client without Tasks support asks in the chat instead", () => {
     ({ user: admin, orgId } = await adminWithCompany("plain-chat-admin@example.com"));
   });
 
+  // Step 16: the server asks, with the same sealed confirmation as every destructive tool (src/confirm/gate.ts),
+  // instead of trusting a confirm flag the model could set itself. This client declares no forms, so it gets the
+  // two-call fallback: a summary and a token. test/confirm.test.ts covers the form and every refusal.
   it("is told the size, in plain words, and nothing is started, until the user has said yes", async () => {
     const before = await reportsOf();
-    const asked = await generate(admin, false, TWO_YEARS);
-    expect(asked.isError, text(asked)).toBeFalsy();
-    expect(asked.structuredContent).toMatchObject({ status: "needs_confirmation", year: 2024, end_year: 2025 });
-    expect(asked.structuredContent).not.toHaveProperty("report_id");
-    expect((asked.structuredContent as { orders: number }).orders).toBeGreaterThan(0);
-    expect(text(asked)).toMatch(/Nothing has been started yet/);
-    expect(text(asked)).toContain("2024 to 2025");
-    plain(text(asked));
+    const { body } = await postRpcRaw<ToolResult>(
+      "tools/call",
+      { name: "generate_sales_report", arguments: TWO_YEARS },
+      "generate_sales_report",
+      admin.accessToken,
+    );
+    const asked = body.result!;
+    expect(asked.isError, text(asked)).toBe(true);
+    expect(asked.structuredContent).toBeUndefined();
+    const words = text(asked).split("confirmation_token set to:")[0];
+    expect(words).toMatch(/This needs your confirmation first\. Nothing has been changed yet\./);
+    expect(words).toMatch(/covers [\d,]+ orders/);
+    expect(words).toContain("2024 to 2025");
+    plain(words);
     expect(await reportsOf()).toBe(before);
   });
 
-  it("then starts it with confirm, builds without waiting, and get_report_status shows the same progress", async () => {
+  it("does not take a confirm flag any more: the model can't say yes for the user", async () => {
+    const { body } = await postRpcRaw<ToolResult>(
+      "tools/call",
+      { name: "generate_sales_report", arguments: { ...TWO_YEARS, confirm: true } },
+      "generate_sales_report",
+      admin.accessToken,
+    );
+    expect(JSON.stringify(body)).toMatch(/confirm/);
+    expect(body.result?.isError ?? true).toBe(true);
+  });
+
+  it("then starts it once the user has confirmed, builds without waiting, and get_report_status shows the same progress", async () => {
     const introspector = await introspectWorkflow(testEnv.SALES_REPORT as Workflow);
     try {
       await introspector.modifyAll(async (m) => {
         await m.disableSleeps();
         await skipTwoYears(m);
       });
-      const started = await generate(admin, false, { ...TWO_YEARS, confirm: true });
+      // postRpc answers the question the way the user would: the tool asks, the retry says yes.
+      const started = await generate(admin, false, TWO_YEARS);
       expect(started.isError, text(started)).toBeFalsy();
       expect(started.resultType).not.toBe("task");
       const { report_id } = started.structuredContent as { report_id: string };

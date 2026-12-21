@@ -169,7 +169,6 @@ describe("TaskStatus widget", () => {
       "Report published",
       "Report cancelled",
       "Report stopped",
-      "Needs your OK first",
     ]) {
       expect(html, heading).toContain(heading);
     }

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { embed } from "../search/embed";
 import { replacePolicyDocument } from "../search/queries";
@@ -21,6 +22,7 @@ const inputSchema = z.strictObject({
     .min(1)
     .max(200_000)
     .describe('The policy as markdown: an optional "# Title" line, then one rule per numbered line ("1. ...", "2. ...").'),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -43,6 +45,19 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "admin",
+      confirm: {
+        word: "REPLACE",
+        // The same split the tool does, so a document it would refuse is refused before anyone is asked.
+        describe: ({ document, text }) => {
+          try {
+            const split = splitPolicy(document, text);
+            return `Store the policy document "${split.documentId}" (${split.title}) with ${split.passages.length} searchable rules. If your company already has a document with that name, it is deleted and replaced, and this can't be undone.`;
+          } catch (error) {
+            if (error instanceof PolicyError) return toolError(`Nothing was changed. ${error.message}`);
+            throw error;
+          }
+        },
+      },
       annotations: {
         // Replacing a version deletes the old rules. Repeating the same call
         // leaves the same stored document: idempotent.

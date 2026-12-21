@@ -36,12 +36,56 @@ export async function orgIdOf(userId: string): Promise<string> {
   return row.organizationId;
 }
 
+/** What a client that can show forms declares, so a destructive tool asks with a form (src/confirm/gate.ts). */
+export const CAN_SHOW_FORMS = { elicitation: { form: {} } };
+
+/**
+ * If a tools/call result is the server asking the user to confirm (a form, or a
+ * result with a confirmation token), the parameters for the retry that says yes.
+ * Otherwise null. postRpc uses this so that tests of what a tool DOES don't each
+ * have to walk through the question; test/confirm.test.ts uses postRpcRaw to test the question.
+ */
+export function answerYes(method: string, params: Record<string, unknown>, result: unknown): Record<string, unknown> | null {
+  if (method !== "tools/call" || typeof result !== "object" || result === null) return null;
+  const r = result as {
+    resultType?: string;
+    requestState?: string;
+    inputRequests?: { confirm?: { params?: { message?: string } } };
+    _meta?: Record<string, unknown>;
+  };
+  if (r.resultType === "input_required" && r.requestState && r.inputRequests?.confirm) {
+    const word = /To go ahead, type ([A-Z]+)\./.exec(r.inputRequests.confirm.params?.message ?? "")?.[1];
+    return { ...params, requestState: r.requestState, inputResponses: { confirm: { action: "accept", content: { confirm_word: word } } } };
+  }
+  const asked = r._meta?.["stockroom/confirmation"] as { token?: string } | undefined;
+  if (asked?.token) return { ...params, arguments: { ...(params.arguments as object), confirmation_token: asked.token } };
+  return null;
+}
+
 /**
  * Sends one JSON-RPC request to the Worker's own fetch handler and returns the
  * HTTP status and the parsed reply, whatever the status. Use it when a test
  * expects an error the server answers with a non-200 status.
+ *
+ * A destructive tool answers its first call with a question (src/confirm/gate.ts).
+ * This says yes to it and returns the answer to the retry, so a test of the
+ * tool itself reads as one call. To see the question, use postRpcRaw.
  */
 export async function postRpc<T>(
+  method: string,
+  params: Record<string, unknown>,
+  name?: string,
+  accessToken?: string,
+  // What this request says the client can do, such as { extensions: { "io.modelcontextprotocol/tasks": {} } }.
+  clientCapabilities: Record<string, unknown> = {},
+): Promise<{ status: number; body: { result?: T; error?: RpcError } }> {
+  const first = await postRpcRaw<T>(method, params, name, accessToken, clientCapabilities);
+  const retry = answerYes(method, params, first.body.result);
+  return retry ? postRpcRaw<T>(method, retry, name, accessToken, clientCapabilities) : first;
+}
+
+/** One request, one reply: no confirmation is answered. */
+export async function postRpcRaw<T>(
   method: string,
   params: Record<string, unknown>,
   name?: string,

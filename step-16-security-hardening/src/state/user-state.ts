@@ -76,6 +76,8 @@ export class UserState extends DurableObject<Env> {
         );
         -- One row per write call in the last minute: a rolling window, so the limit is exact.
         CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
+        -- One row per confirmation already used (src/confirm/gate.ts): a sealed confirmation works once.
+        CREATE TABLE IF NOT EXISTS used_confirmations (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
         -- One row per submitted draft: the retry guard that replaces a Neon column.
         CREATE TABLE IF NOT EXISTS submissions (
           draft_id TEXT PRIMARY KEY,
@@ -87,6 +89,23 @@ export class UserState extends DurableObject<Env> {
       `);
       this.events.createTables();
     });
+  }
+
+  /**
+   * Spends a confirmation: true the first time a nonce is seen, false after.
+   * The nonce is inside a sealed confirmation (src/confirm/gate.ts), which the
+   * codec already limits to one user, one tool, one set of arguments and a few
+   * minutes; this makes it work once. Insert-or-ignore in one step, so two
+   * simultaneous uses can't both win. The row stays until the confirmation
+   * could no longer be valid anyway, and the alarm then removes it.
+   */
+  async consumeConfirmation(nonce: string, expiresAt: number): Promise<boolean> {
+    const first = this.ctx.storage.transactionSync(
+      () => this.ctx.storage.sql.exec("INSERT OR IGNORE INTO used_confirmations (nonce, expires_at) VALUES (?, ?)", nonce, expiresAt).rowsWritten > 0,
+    );
+    // So the row is removed when it can no longer matter, even if nothing else wakes this object.
+    if (first) await this.scheduleAlarm();
+    return first;
   }
 
   /**
@@ -272,6 +291,7 @@ export class UserState extends DurableObject<Env> {
     }
     sql.exec("DELETE FROM submissions WHERE status = 'done' AND at <= ?", now - SUBMISSION_TTL_MS);
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - RATE_WINDOW_MS);
+    sql.exec("DELETE FROM used_confirmations WHERE expires_at <= ?", now);
     await this.events.onAlarm(now);
     await this.scheduleAlarm();
   }
@@ -354,6 +374,8 @@ export class UserState extends DurableObject<Env> {
     }
     const oldest = sql.exec<{ at: number | null }>("SELECT min(at) AS at FROM submissions WHERE status = 'done'").one().at;
     if (oldest !== null) times.push(oldest + SUBMISSION_TTL_MS);
+    const spent = sql.exec<{ at: number | null }>("SELECT min(expires_at) AS at FROM used_confirmations").one().at;
+    if (spent !== null) times.push(spent);
     if (times.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...times));
   }

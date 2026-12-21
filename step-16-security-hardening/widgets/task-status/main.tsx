@@ -34,7 +34,7 @@ function readStatus(result: { structuredContent?: unknown; isError?: boolean }):
 function readStarted(result: { structuredContent?: unknown; isError?: boolean }): ReportStarted | null {
   if (result.isError) return null;
   const s = result.structuredContent as Partial<ReportStarted> | undefined;
-  return s && typeof s.year === "number" && (s.status === "running" || s.status === "needs_confirmation") ? (s as ReportStarted) : null;
+  return s && typeof s.year === "number" && s.status === "running" ? (s as ReportStarted) : null;
 }
 
 /** The card's heading, in words a person would say. */
@@ -115,7 +115,6 @@ function TaskStatus() {
   const [years, setYears] = useState<{ year: number; end_year: number | null } | null>(null);
   const [report, setReport] = useState<ReportStatusResult | null>(null);
   // A report over several years that a client without tasks must have a yes for before it starts.
-  const [asked, setAsked] = useState<ReportStarted | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,7 +125,6 @@ function TaskStatus() {
     created.ontoolresult = (result) => {
       setError(null);
       setNote(null);
-      setAsked(null);
       const status = readStatus(result);
       if (status) {
         setYears({ year: status.year, end_year: status.end_year });
@@ -134,12 +132,6 @@ function TaskStatus() {
         return setReport(status);
       }
       const started = readStarted(result);
-      if (started?.status === "needs_confirmation") {
-        setYears({ year: started.year, end_year: started.end_year });
-        setReportId(null);
-        setReport(null);
-        return setAsked(started);
-      }
       if (started?.report_id) {
         setYears({ year: started.year, end_year: started.end_year });
         setReportId(started.report_id);
@@ -192,21 +184,6 @@ function TaskStatus() {
   if (connectError) return <main className="wrap" style={style}><p role="alert">Could not connect: {connectError.message}</p></main>;
   if (error && !reportId) return <main className="wrap" style={style}><p role="alert" className="error">{error}</p></main>;
   if (note) return <main className="wrap" style={style}><p className="muted">{note}</p></main>;
-
-  if (asked) {
-    return (
-      <main className="wrap" style={style}>
-        <p className="summary">Sales report for {yearsLabel(asked.year, asked.end_year)}</p>
-        <div className="state" role="status">
-          <p className="headline">Needs your OK first</p>
-          <p>
-            This report would cover {asked.orders === undefined ? "a large number of" : `about ${whole.format(asked.orders)}`} orders. Nothing has been started yet.
-            Say yes in the chat if you want it built.
-          </p>
-        </div>
-      </main>
-    );
-  }
 
   if (!years) return <main className="wrap" style={style}><p className="muted">Loading the report…</p></main>;
 

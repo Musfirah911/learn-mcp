@@ -34,6 +34,8 @@ export default defineConfig(async () => {
             // Test-only values, so the tests never need your .dev.vars. The
             // tests call http://localhost/mcp, so that is the token audience.
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
+            // The key that seals confirmations (32 bytes or more). Test-only, like the one above.
+            REQUEST_STATE_SECRET: "test-only-request-state-key-0123456789-abcdefghij",
             BETTER_AUTH_URL: "http://localhost",
             // Selects the deterministic test embedder in src/search/embed.ts.
             EMBEDDINGS: "test",

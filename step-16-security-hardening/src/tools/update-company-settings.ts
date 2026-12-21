@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { setCompanySettings } from "../company/settings";
+import { CONFIRMATION_TOKEN, confirmationTokenField } from "../confirm/gate";
 import { CompanySettingsSchema } from "../sales/settings";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
-import { currencyInput, describeSettings, monthInput, thresholdInput } from "./settings-inputs";
+import { MONTHS, currencyInput, describeSettings, monthInput, thresholdInput } from "./settings-inputs";
 
 // Only the three values an admin may change, each optional; at least one.
 const inputSchema = z
@@ -12,8 +13,10 @@ const inputSchema = z
     currency: currencyInput.optional(),
     fiscal_year_start_month: monthInput.optional(),
     sales_threshold: thresholdInput.optional(),
+    confirmation_token: confirmationTokenField,
   })
-  .refine((args) => Object.values(args).some((value) => value !== undefined), {
+  // The confirmation token isn't a setting, so it doesn't count as something to change.
+  .refine((args) => Object.entries(args).some(([key, value]) => key !== CONFIRMATION_TOKEN && value !== undefined), {
     error: "Give at least one of currency, fiscal_year_start_month or sales_threshold to change.",
   });
 
@@ -33,6 +36,17 @@ export function registerUpdateCompanySettings(server: McpServer, env: Env): void
       inputSchema,
       outputSchema,
       access: "admin",
+      confirm: {
+        word: "SETTINGS",
+        describe: ({ currency, fiscal_year_start_month, sales_threshold }) => {
+          const changes = [
+            currency !== undefined ? `the currency to ${currency} (only the label changes: existing amounts are not converted)` : null,
+            fiscal_year_start_month !== undefined ? `the fiscal year start to ${MONTHS[fiscal_year_start_month - 1]}` : null,
+            sales_threshold !== undefined ? `the large-sale threshold to ${sales_threshold > 0 ? sales_threshold.toFixed(2) : "none"}` : null,
+          ].filter((change) => change !== null);
+          return `Change your company's settings: set ${changes.join("; ")}. The old values aren't kept anywhere, so the only way back is to set them again.`;
+        },
+      },
       annotations: {
         // It overwrites the old values, which aren't kept anywhere, so it is
         // destructive. The same call twice leaves the same settings: idempotent.

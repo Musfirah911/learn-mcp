@@ -20,11 +20,10 @@ export function textOf(result: { content?: { type: string; text?: string }[] }):
 // get_report_status's structuredContent: the schema lives with the tool's other report code.
 export type { ReportStatusResult, ReportSummary } from "../../src/reports/schema.ts";
 
-/** generate_sales_report's structuredContent: a report that has started, or one that needs a yes first. */
+/** generate_sales_report's structuredContent: a report that has started. (A report that needs a yes is asked by the server before it starts, so it never arrives as a result.) */
 export type ReportStarted = {
   report_id?: string;
   year: number;
   end_year: number | null;
-  status: "running" | "needs_confirmation";
-  orders?: number;
+  status: "running";
 };

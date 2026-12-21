@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { buildImportMessages, parseImportCsv } from "../imports/csv";
 import { CSV_COLUMNS, MAX_CSV_BYTES, MAX_ROWS } from "../imports/schema";
@@ -22,6 +23,7 @@ const inputSchema = z.strictObject({
         "customer_email and product must match an existing customer and catalog product, quantity is a whole number, " +
         "unit_price is the price charged at the time. Wrap a value that contains a comma in double quotes.",
     ),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -46,6 +48,17 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "admin",
+      confirm: {
+        word: "IMPORT",
+        // The same check the tool does first, so a file with the wrong shape is refused before anyone is asked.
+        describe: ({ csv }) => {
+          const parsed = parseImportCsv(csv);
+          if (!parsed.ok) return toolError(parsed.error);
+          const orders = new Set(parsed.rows.map((row) => row.orderNo)).size;
+          const rows = parsed.rows.length;
+          return `Import ${rows} row${rows === 1 ? "" : "s"} from this file into your company as ${orders} past order${orders === 1 ? "" : "s"}. They are saved in the background and can't be undone in one step, and starting the same file again imports it again.`;
+        },
+      },
       annotations: {
         // It writes, but only adds orders: it never changes or deletes one.
         // Not idempotent: the same call twice starts two imports. It touches

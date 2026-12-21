@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { ReportStatusResultSchema, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
@@ -12,6 +13,7 @@ const inputSchema = z.strictObject({
   report_id: z
     .uuid({ error: "That isn't a report we recognise. Use the report you just started or checked, or check your most recent report to find it." })
     .describe("The report's ID, from start_sales_report, generate_sales_report or get_report_status."),
+  confirmation_token: confirmationTokenField,
 });
 
 /**
@@ -38,6 +40,17 @@ export function registerCancelSalesReport(server: McpServer, env: Env): void {
       outputSchema: ReportStatusResultSchema,
       ui: { resourceUri: TASK_STATUS_URI },
       access: "write",
+      confirm: {
+        word: "CANCEL",
+        // The same lookup the tool does (the starter or an admin, in the caller's own company), so an ID the caller
+        // can't use gets the one "couldn't find that report" answer, and nobody is asked about it.
+        describe: async ({ report_id }, tenant) =>
+          withStorage("cancel_sales_report", `${CANCEL_FAILED} Check the report's status first if you aren't sure.`, async () => {
+            const report = await loadOwnedReport(env, tenant, report_id, "manage");
+            if (!report) return toolError(TASK_NOT_FOUND);
+            return `Stop report ${report.reportId} for ${yearsLabel(report.year, report.endYear)} for good. Nothing more is built or published, and a cancelled report can't be restarted: you would have to start a new one.`;
+          }),
+      },
       annotations: {
         // It stops a run for good. Idempotent: cancelling again changes nothing more.
         readOnlyHint: false,

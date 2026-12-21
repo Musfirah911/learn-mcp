@@ -44,7 +44,7 @@ describe("list_company_members is for admins only", () => {
     expect(emails).toEqual(["bob@example.com"]);
   });
 
-  it("answers a clear 403-style error to a member", async () => {
+  it("answers a member with the plain admins-only tool error", async () => {
     // Demote Bob to member in his company. The guard reads the role on every
     // request, so his existing token now acts as a member.
     await testEnv.AUTH_DB

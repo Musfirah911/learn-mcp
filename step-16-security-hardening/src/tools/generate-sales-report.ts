@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { confirmationTokenField } from "../confirm/gate";
 import { MAX_REPORT_YEARS, MAX_YEAR, MIN_YEAR, ONLY_AFTER_A_YES, lastFullYear, yearsLabel } from "../reports/schema";
 import { measureReport, startReport } from "../reports/start";
 import { POLL_WHILE_BUILDING_MS, TASK_TTL_MS, clientSupportsTasks } from "../reports/tasks";
@@ -23,23 +24,49 @@ const inputSchema = z.strictObject({
   to_year: year(
     `The last calendar year, for a report over several years, such as 2023 to 2025. Leave it out for a single year. At most ${MAX_REPORT_YEARS} years.`,
   ),
-  confirm: z
-    .boolean()
-    .optional()
-    .describe(
-      "Only for a report over several years, when the app can't follow tasks: set it to true, after the user has said yes to the report's size, to start it. Never set it before the user has seen the size and agreed.",
-    ),
+  // Step 16: a report over several years, for an app that can't follow tasks, is confirmed by the server
+  // (src/confirm/gate.ts) instead of by a flag the model could set itself.
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
   report_id: z.string().optional().describe("The report's ID, once it has started. It is also the task's ID when the app follows tasks."),
   year: z.number().int().describe("The first year of the report."),
   end_year: z.number().int().nullable().describe("The last year of a report over several years, otherwise null."),
-  status: z
-    .enum(["running", "needs_confirmation"])
-    .describe("running: the report is being built in the background; nothing is ready yet. needs_confirmation: nothing was started; the user has to agree to the size first."),
-  orders: z.number().int().optional().describe("How many orders a report awaiting confirmation would cover."),
+  status: z.literal("running").describe("The report is being built in the background; nothing is ready yet."),
 });
+
+type Args = z.output<typeof inputSchema>;
+
+/**
+ * The years a call asks for: the ones given, or the last full calendar year.
+ * Chosen once and handed to the Workflow as plain numbers (see lastFullYear).
+ * Used by the confirmation question and by the tool itself, so they can't disagree.
+ */
+function resolveYears(args: Pick<Args, "from_year" | "to_year">):
+  | { ok: true; first: number; last: number; several: boolean; endYear: number | undefined }
+  | { ok: false; error: CallToolResult } {
+  const first = args.from_year ?? lastFullYear(new Date());
+  const last = args.to_year ?? first;
+  if (last < first) {
+    return {
+      ok: false,
+      error: toolError(
+        `The last year (${last}) can't be earlier than the first year (${first}). Nothing was started. Please give the years in order, such as ${last} to ${first}.`,
+      ),
+    };
+  }
+  if (last - first + 1 > MAX_REPORT_YEARS) {
+    return {
+      ok: false,
+      error: toolError(
+        `A report can cover at most ${MAX_REPORT_YEARS} years, and ${yearsLabel(first, last)} is ${last - first + 1}. Nothing was started. Choose a shorter range, or build more than one report.`,
+      ),
+    };
+  }
+  const several = last > first;
+  return { ok: true, first, last, several, endYear: several ? last : undefined };
+}
 
 /**
  * generate_sales_report: the step 13 Workflow, started as an MCP task.
@@ -49,11 +76,15 @@ const outputSchema = z.object({
  *   - a client that declared the Tasks extension gets a task handle at once
  *     (resultType "task"); it follows the run with tasks/get, whose task ID is
  *     the report ID and the Workflow instance ID. A report over several years
- *     then asks for confirmation inside the task (input_required);
+ *     then asks for confirmation inside the task (input_required): that question
+ *     lives in Neon and the Workflow, bound to the company and the person who
+ *     started the report, and can be answered once, so there is no client-held
+ *     state to seal;
  *   - any other client gets the step 13 answer: a report_id to check with
- *     get_report_status. A report over several years can't ask mid-run for
- *     such a client, so the first call returns the size and starts nothing, and
- *     the model calls again with confirm set once the user has agreed.
+ *     get_report_status. A report over several years can't ask mid-run for such
+ *     a client, so the server asks before it starts anything, the same way as
+ *     for every destructive tool (src/confirm/gate.ts): a form, or a sealed
+ *     token to send back.
  */
 export function registerGenerateSalesReport(server: McpServer, env: Env): void {
   registerTenantTool(
@@ -67,8 +98,8 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
         "It takes a few minutes, then waits for a company admin to approve it with approve_report before it is published. " +
         "It returns at once: the report is NOT ready yet. " +
         "If your app follows tasks, the result is a task to follow; for a report over several years the task first asks the user to confirm its size. " +
-        "Otherwise it returns a report_id to check with get_report_status, later rather than in a loop; and for a report over several years it first returns the size and " +
-        "starts nothing: tell the user the size, and only if they agree call again with the same years and confirm set to true. " +
+        "Otherwise it returns a report_id to check with get_report_status, later rather than in a loop; and for a report over several years the server first asks the user " +
+        "to confirm the size (a form, or a result with a confirmation_token to send back in a second call with the same arguments) and starts nothing until they do. " +
         "Each call that starts a report starts a new one, so don't call it again for the same years unless the user asks. " +
         ONLY_AFTER_A_YES +
         "If the company has no orders in those years, nothing is started and the error says so.",
@@ -83,50 +114,44 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
         idempotentHint: false,
         openWorldHint: false,
       },
+      confirm: {
+        word: "BUILD",
+        // Only a report over several years, and only for a client that can't be asked mid-run. A report the
+        // call can't start at all (years out of order, too many) is not asked about: the tool says why.
+        when: (args, ctx) => {
+          const years = resolveYears(args);
+          return years.ok && years.several && !clientSupportsTasks(ctx);
+        },
+        describe: async (args, tenant) => {
+          const years = resolveYears(args);
+          if (!years.ok) return years.error;
+          const size = await measureReport(env, tenant, "generate_sales_report", {
+            year: years.first,
+            endYear: years.endYear,
+            yearWasChosenForUser: args.from_year === undefined,
+          });
+          if (!size.ok) return size.error;
+          return `Build a sales report for ${yearsLabel(years.first, years.endYear)}. It covers ${size.orders} orders and takes a few minutes, and a company admin has to approve it before it is published. Each confirmed call starts another report.`;
+        },
+      },
     },
-    async ({ from_year, to_year, confirm }, tenant, ctx) => {
-      // Chosen once and handed to the Workflow as plain numbers (see lastFullYear).
-      const first = from_year ?? lastFullYear(new Date());
-      const last = to_year ?? first;
-      if (last < first) {
-        return toolError(
-          `The last year (${last}) can't be earlier than the first year (${first}). Nothing was started. Please give the years in order, such as ${last} to ${first}.`,
-        );
-      }
-      if (last - first + 1 > MAX_REPORT_YEARS) {
-        return toolError(
-          `A report can cover at most ${MAX_REPORT_YEARS} years, and ${yearsLabel(first, last)} is ${last - first + 1}. Nothing was started. Choose a shorter range, or build more than one report.`,
-        );
-      }
-      const several = last > first;
-      const endYear = several ? last : undefined;
+    async ({ from_year, to_year }, tenant, ctx) => {
+      const years = resolveYears({ from_year, to_year });
+      if (!years.ok) return years.error;
+      const { first, several, endYear } = years;
       const request = { year: first, endYear, yearWasChosenForUser: from_year === undefined };
       const tasks = clientSupportsTasks(ctx);
       const header = { year: first, end_year: endYear ?? null };
       const label = yearsLabel(first, endYear);
 
-      // A client that can't follow tasks can't be asked mid-run, so it is asked before: the size, and nothing started.
-      if (several && !tasks && confirm !== true) {
-        const size = await measureReport(env, tenant, "generate_sales_report", request);
-        if (!size.ok) return size.error;
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `A report for ${label} would cover ${size.orders} orders. Nothing has been started yet. Tell the user the size and ask whether to build it; if they say yes, call generate_sales_report again with the same years and confirm set to true.`,
-            },
-          ],
-          structuredContent: { ...header, status: "needs_confirmation" as const, orders: size.orders },
-        };
-      }
-
-      // Either one year, or the person has already said yes (confirm), or the client follows tasks and
-      // the run itself asks. Only the last needs the run to wait.
-      const started = await startReport(env, tenant, "generate_sales_report", { ...request, confirmed: several && confirm === true });
+      // A report over several years for a client that can't follow tasks only gets here after the server
+      // asked the user and they agreed, so the run doesn't ask again. A task client's run asks inside the task.
+      const confirmedHere = several && !tasks;
+      const started = await startReport(env, tenant, "generate_sales_report", { ...request, confirmed: confirmedHere });
       if (!started.ok) return started.error;
       const { reportId } = started;
 
-      const askedInTask = several && tasks && confirm !== true;
+      const askedInTask = several && tasks;
       const result = {
         content: [
           {

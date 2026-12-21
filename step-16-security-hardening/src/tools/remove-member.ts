@@ -3,6 +3,7 @@ import * as z from "zod";
 import { waitUntil } from "cloudflare:workers";
 import { removeMember } from "../company/members";
 import { errorCode } from "../db/client";
+import { confirmationTokenField } from "../confirm/gate";
 import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
@@ -15,6 +16,7 @@ const inputSchema = z.strictObject({
     .max(254, { error: "email is at most 254 characters." })
     .toLowerCase()
     .describe("The email address of the member to remove, as list_company_members shows it."),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -38,6 +40,12 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "admin",
+      // The server asks the user, however sure the model is (src/confirm/gate.ts). Members are refused before being asked.
+      confirm: {
+        word: "REMOVE",
+        describe: ({ email }) =>
+          `Remove ${email} from your company. They lose access on their very next request, even from an app that is still connected, and they need a new invitation to come back. Their account and their other companies are not touched. This can't be undone here.`,
+      },
       annotations: {
         // Takes away someone's access: destructive. Removing the same person
         // again changes nothing more: idempotent.
