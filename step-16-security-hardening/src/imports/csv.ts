@@ -1,4 +1,5 @@
 import type { TenantEnvelope } from "../tenant/keys";
+import { isVisibleText } from "../tools/validation";
 import { CSV_COLUMNS, type ImportMessage, type ImportRow, MAX_CELL, MAX_CSV_BYTES, MAX_ROWS, ROWS_PER_MESSAGE } from "./schema";
 
 /**
@@ -118,6 +119,14 @@ export function parseImportCsv(csv: string): ParsedCsv {
     ];
     if (cells.some((c) => c.trim().length > MAX_CELL)) {
       return { ok: false, error: `Row ${rowNo} has a value longer than ${MAX_CELL} characters. Shorten it and send the CSV again. Nothing was imported.` };
+    }
+    // No value here is ever more than one line of plain text. A line break inside quotes, a NUL byte or an
+    // invisible character is not a mistake worth importing: it is how text is made to look like something else.
+    if (cells.some((c) => !isVisibleText(c.trim()))) {
+      return {
+        ok: false,
+        error: `Row ${rowNo} has a value with a line break, control character or invisible character in it. Remove it and send the CSV again. Nothing was imported.`,
+      };
     }
     rows.push({ rowNo, orderNo, orderDate, customerEmail, product, quantity, unitPrice });
   }

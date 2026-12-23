@@ -10,6 +10,7 @@ import { tenantEnvelope } from "../tenant/keys";
 import { registerTenantTool } from "../tenant/tool";
 import { createdOrderSchema, describeCreated, notFound, todayUtc } from "./create-order";
 import { nothingSaved, storageError, toolError } from "./errors";
+import { dateField } from "./validation";
 
 // No user or company argument: the draft belongs to the caller's own UserState object, named from the token.
 export function registerSubmitDraft(server: McpServer, env: Env): void {
@@ -24,8 +25,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         "Safe to repeat: if the same draft was already submitted, it returns that order and creates no second one. " +
         "If a name isn't found, nothing is saved and the draft stays: fix it with add_to_draft and submit again.",
       inputSchema: z.strictObject({
-        order_date: z.iso
-          .date({ error: "order_date must be a date written YYYY-MM-DD." })
+        order_date: dateField("order_date")
           .optional()
           .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
         confirmation_token: confirmationTokenField,
@@ -37,6 +37,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         order: createdOrderSchema.optional().describe("The full order, present when this call created it."),
       }),
       access: "write",
+      untrustedText: true,
       confirm: {
         word: "SUBMIT",
         describe: async ({ order_date }, tenant) => {

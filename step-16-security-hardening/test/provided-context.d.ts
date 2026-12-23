@@ -24,5 +24,9 @@ declare module "vitest" {
     enterpriseOwnerDatabaseUrl: string;
     /** The migration files in db/migrations/, in order, that setup applied. */
     migrationFiles: string[];
+    /** Every .ts and .tsx file under widgets/ (not dist), as relative path to source text, for the security tests that scan them. */
+    widgetSources: Record<string, string>;
+    /** The text of make-hyperdrive.mjs, which creates the Hyperdrive config, so a test can check that query caching is off. */
+    hyperdriveScript: string;
   }
 }

@@ -77,7 +77,7 @@ export async function currentRole(db: D1Database, userId: string, orgId: string)
   return null; // an unknown role gets no access rather than a guess
 }
 
-type Placement = { tier: "shared"; dbBinding: null } | { tier: "enterprise"; dbBinding: EnterpriseBinding };
+export type Placement = { tier: "shared"; dbBinding: null } | { tier: "enterprise"; dbBinding: EnterpriseBinding };
 
 /**
  * Where a company's data lives, from its row in the tenants catalog.
@@ -85,7 +85,7 @@ type Placement = { tier: "shared"; dbBinding: null } | { tier: "enterprise"; dbB
  * isn't on the fixed list all mean the company can't be served. Never falls
  * back to the shared tier.
  */
-async function placementOf(env: ResolveEnv, orgId: string): Promise<Placement | { refused: TenantRefusal }> {
+export async function placementOf(env: ResolveEnv, orgId: string): Promise<Placement | { refused: TenantRefusal }> {
   const row = await readTenantCatalog(env, orgId);
   if (!row) return { refused: "not_onboarded" };
   if (row.tier === "shared" && row.db_binding === null) return { tier: "shared", dbBinding: null };

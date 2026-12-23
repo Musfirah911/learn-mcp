@@ -4,23 +4,24 @@ import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { embed } from "../search/embed";
 import { replacePolicyDocument } from "../search/queries";
-import { PolicyError, splitPolicy } from "../search/split";
+import { DOCUMENT_NAME, MAX_POLICY_BYTES, PolicyError, splitPolicy } from "../search/split";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
+import { multilineText } from "./validation";
 
 // No company field: it comes from the verified token. The text limit here is
-// only a backstop; splitPolicy gives the clear "too large" message at 20 KB.
+// a backstop at twice the real one (characters can be several bytes, so it can
+// never refuse text that fits in 20 KB); splitPolicy gives the clear "too
+// large" message at MAX_POLICY_BYTES, and the model then knows what to cut.
 const inputSchema = z.strictObject({
   document: z
     .string()
     .trim()
-    .min(1)
-    .max(64)
+    // The same 64 the pattern allows, as a length limit the advertised schema shows. abort: one message, not two.
+    .max(64, { error: "The document name must be 1 to 64 characters: lower-case letters, digits and hyphens, starting with a letter or digit, such as \"discounts\".", abort: true })
+    .regex(DOCUMENT_NAME, { error: "The document name must be 1 to 64 characters: lower-case letters, digits and hyphens, starting with a letter or digit, such as \"discounts\"." })
     .describe('The document\'s name: lower-case letters, digits and hyphens, such as "discounts". Reusing a name replaces that document.'),
-  text: z
-    .string()
-    .min(1)
-    .max(200_000)
+  text: multilineText("The policy text", MAX_POLICY_BYTES * 2)
     .describe('The policy as markdown: an optional "# Title" line, then one rule per numbered line ("1. ...", "2. ...").'),
   confirmation_token: confirmationTokenField,
 });

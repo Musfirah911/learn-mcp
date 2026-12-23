@@ -7,7 +7,9 @@ import type { Db } from "../db/client";
  * row-level security. The values are plain data an admin typed in.
  */
 
-export const PLAYBOOK_LIMITS = { termsChars: 1000, stepChars: 200, steps: 8, targetMax: 1e12 } as const;
+// targetMax is the largest value the database column holds (numeric(14,2), migration 0012): a larger one
+// would pass validation and then fail in Postgres with an error the person can't act on.
+export const PLAYBOOK_LIMITS = { termsChars: 1000, stepChars: 200, steps: 8, targetMax: 999_999_999_999.99 } as const;
 
 export const CompanyPlaybookSchema = z.object({
   monthly_revenue_target: z.number().min(0).max(PLAYBOOK_LIMITS.targetMax).nullable().describe("The monthly revenue target in the company's currency, or null if none is set."),
@@ -20,6 +22,12 @@ export type CompanyPlaybook = z.infer<typeof CompanyPlaybookSchema>;
 
 /** The values an admin may change. Each is optional; at least one is given. */
 export type PlaybookChanges = Partial<Omit<CompanyPlaybook, "updated_at">>;
+
+const PlaybookChangesSchema = z.strictObject({
+  monthly_revenue_target: z.number().min(0).max(PLAYBOOK_LIMITS.targetMax).multipleOf(0.01).nullable().optional(),
+  product_terms: z.string().max(PLAYBOOK_LIMITS.termsChars).optional(),
+  signoff_steps: z.array(z.string().min(1).max(PLAYBOOK_LIMITS.stepChars)).max(PLAYBOOK_LIMITS.steps).optional(),
+});
 
 type Row = { monthly_revenue_target: string | null; product_terms: string | null; signoff_steps: string[]; updated_at: Date };
 
@@ -46,7 +54,9 @@ export async function readPlaybook(db: Db, orgId: string): Promise<CompanyPlaybo
  * keep what they had (COALESCE with a null parameter). The connector may
  * insert only its own company's row: row-level security checks org_id.
  */
-export async function upsertPlaybook(db: Db, orgId: string, userId: string, changes: PlaybookChanges): Promise<CompanyPlaybook> {
+export async function upsertPlaybook(db: Db, orgId: string, userId: string, unchecked: PlaybookChanges): Promise<CompanyPlaybook> {
+  // The store's own check, so it doesn't rely on every caller having validated (the tool's schema is the friendly one).
+  const changes = PlaybookChangesSchema.parse(unchecked);
   const target = changes.monthly_revenue_target ?? null;
   const terms = changes.product_terms ?? null;
   const steps = changes.signoff_steps ?? null;

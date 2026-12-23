@@ -22,7 +22,8 @@ import { isFetchableUrl } from "../auth/cimd-fetch";
 /** The spec's failure categories. Never anything the endpoint itself said. */
 export type DeliveryError = "connection_refused" | "timeout" | "tls_error" | "http_4xx" | "http_5xx" | "challenge_failed";
 
-export type SendResult = { ok: true; body: string } | { ok: false; error: DeliveryError; retry: boolean };
+/** `withheld` is set when `beforeSend` said no: nothing was sent, and it was not the address's doing. */
+export type SendResult = { ok: true; body: string } | { ok: false; error: DeliveryError; retry: boolean; withheld?: true };
 
 const TIMEOUT_MS = 10_000;
 const MAX_URL = 2048;
@@ -133,8 +134,19 @@ export type Target = { url: string; secrets: string[]; subscriptionId: string };
 /** A random message ID for a message that isn't an event: msg_<type>_<random>. */
 const controlId = (type: string): string => `msg_${type}_${crypto.randomUUID().replaceAll("-", "")}`;
 
-/** Checks the address, signs the body now (a retry needs a fresh timestamp) and POSTs it once. Never throws. */
-export async function postSigned(target: Target, id: string, payload: unknown): Promise<SendResult> {
+/**
+ * Checks the address, signs the body now (a retry needs a fresh timestamp) and POSTs it once. Never throws.
+ *
+ * `beforeSend`, when given, is asked after the address lookups and the signing, as the very last step before
+ * the request leaves: those take time, and the person the event is for may have left the company meanwhile.
+ * If it answers false nothing is sent and the result is `withheld`. If it throws, nothing is sent either.
+ */
+export async function postSigned(
+  target: Target,
+  id: string,
+  payload: unknown,
+  beforeSend?: () => Promise<boolean>,
+): Promise<SendResult> {
   const url = parseCallbackUrl(target.url);
   if (!url) return { ok: false, error: "connection_refused", retry: false };
   const where = await resolvesPublicly(url);
@@ -143,6 +155,8 @@ export async function postSigned(target: Target, id: string, payload: unknown): 
   const body = JSON.stringify(payload);
   const timestamp = Math.floor(Date.now() / 1000);
   try {
+    const signature = await sign(target.secrets, id, timestamp, body);
+    if (beforeSend && !(await beforeSend())) return { ok: false, error: "connection_refused", retry: false, withheld: true };
     const response = await fetch(url, {
       method: "POST",
       redirect: "manual", // rule 3
@@ -151,7 +165,7 @@ export async function postSigned(target: Target, id: string, payload: unknown): 
         "content-type": "application/json",
         "webhook-id": id,
         "webhook-timestamp": String(timestamp),
-        "webhook-signature": await sign(target.secrets, id, timestamp, body),
+        "webhook-signature": signature,
         "x-mcp-subscription-id": target.subscriptionId,
       },
       body,

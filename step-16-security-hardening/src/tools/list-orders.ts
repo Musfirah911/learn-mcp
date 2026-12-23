@@ -6,6 +6,8 @@ import { decodeCursor, listOrders } from "../sales/orders";
 import { ORDERS_TABLE_URI } from "../widgets/resources";
 import { toolError, withStorage } from "./errors";
 import { fromSchema, periodText, toSchema } from "./sales-inputs";
+import { quoteValue } from "./untrusted";
+import { text } from "./validation";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -15,18 +17,10 @@ const MAX_LIMIT = 50;
 const inputSchema = z.strictObject({
   from: fromSchema,
   to: toSchema,
-  customer: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
+  customer: text("customer", 100)
     .optional()
     .describe("Only orders from customers whose name or email contains this text (case doesn't matter), such as \"al-noor\"."),
-  product: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
+  product: text("product", 100)
     .optional()
     .describe("Only orders that include a product whose name contains this text, such as \"drill\". Order totals still cover the whole order."),
   limit: z
@@ -36,10 +30,12 @@ const inputSchema = z.strictObject({
     .max(MAX_LIMIT)
     .optional()
     .describe(`How many orders per page. Default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT}.`),
+  // A cursor is base64url text the server made, so any other character means it was typed or tampered with.
   cursor: z
     .string()
-    .min(1)
-    .max(400)
+    .min(1, { error: "cursor can't be empty. Leave it out for the first page." })
+    .max(400, { error: "cursor is too long. Use the nextCursor from the previous call exactly as it was given." })
+    .regex(/^[A-Za-z0-9_-]+={0,2}$/, { error: "cursor isn't one this server gave out. Use the nextCursor from the previous call exactly as it was given." })
     .optional()
     .describe("To get the next page, the nextCursor from the previous call, with the same filters. Leave it out for the first page."),
 });
@@ -82,6 +78,7 @@ export function registerListOrders(server: McpServer, env: Env): void {
       outputSchema,
       ui: { resourceUri: ORDERS_TABLE_URI },
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -118,7 +115,8 @@ export function registerListOrders(server: McpServer, env: Env): void {
             ? `${heading} ${cursor ? "No more orders on this page." : "Try a wider date range or fewer filters."}`
             : [
                 heading,
-                ...page.orders.map((o) => `- ${o.order_no}, ${o.order_date}, ${o.customer}, ${o.lines} lines, ${o.total.toFixed(2)} USD`),
+                // A customer's name was typed by someone outside Stockroom: quoted, so it reads as a value.
+                ...page.orders.map((o) => `- ${o.order_no}, ${o.order_date}, ${quoteValue(o.customer)}, ${o.lines} lines, ${o.total.toFixed(2)} USD`),
                 page.nextCursor ? `More orders: call again with cursor "${page.nextCursor}".` : "That is the last page.",
               ].join("\n");
 

@@ -4,7 +4,7 @@ import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { ReportStatusResultSchema, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
-import { CANCEL_FAILED, TASK_NOT_FOUND, cancelOpenReport, loadOwnedReport, reportStatusOf } from "../reports/tasks";
+import { CANCEL_FAILED, CANCEL_NOT_ALLOWED, TASK_NOT_FOUND, cancelOpenReport, loadOwnedReport, reportStatusOf } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
 import { TASK_STATUS_URI } from "../widgets/resources";
 import { toolError, withStorage } from "./errors";
@@ -40,6 +40,7 @@ export function registerCancelSalesReport(server: McpServer, env: Env): void {
       outputSchema: ReportStatusResultSchema,
       ui: { resourceUri: TASK_STATUS_URI },
       access: "write",
+      untrustedText: true,
       confirm: {
         word: "CANCEL",
         // The same lookup the tool does (the starter or an admin, in the caller's own company), so an ID the caller
@@ -69,6 +70,7 @@ export function registerCancelSalesReport(server: McpServer, env: Env): void {
 
         const label = `Report ${report.reportId} for ${yearsLabel(report.year, report.endYear)}`;
         const cancelled = await cancelOpenReport(env, tenant, report, { tool: "cancel_sales_report" });
+        if (cancelled === "not_allowed") return toolError(CANCEL_NOT_ALLOWED);
         if (!cancelled) {
           // Already over: say how, in the words a status check uses, and change nothing.
           const { status } = await reportStatusOf(env, report);

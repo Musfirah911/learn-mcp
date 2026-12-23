@@ -7,6 +7,7 @@ import { confirmationTokenField } from "../confirm/gate";
 import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
+import { quoteValue } from "./untrusted";
 
 // By email, never by user ID: no tool takes a user or company ID. The lookup
 // only ever happens inside the caller's own company.
@@ -40,6 +41,7 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "admin",
+      untrustedText: true,
       // The server asks the user, however sure the model is (src/confirm/gate.ts). Members are refused before being asked.
       confirm: {
         word: "REMOVE",
@@ -83,7 +85,7 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
         );
 
         const text =
-          `Removed ${outcome.name} <${outcome.email}> (${outcome.role}) from your company. Their next request is refused.` +
+          `Removed ${quoteValue(outcome.name)} <${outcome.email}> (${outcome.role}) from your company. Their next request is refused.` +
           (outcome.cancelledInvitations > 0 ? ` Also cancelled ${outcome.cancelledInvitations} pending invitation(s) for that address.` : "");
         return {
           content: [{ type: "text" as const, text }],

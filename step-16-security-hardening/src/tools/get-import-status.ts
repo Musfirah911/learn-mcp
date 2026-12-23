@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { quoteValue } from "./untrusted";
 import { forTenant } from "../db/client";
 import { readImportProgress } from "../imports/store";
 import { registerTenantTool } from "../tenant/tool";
@@ -51,7 +52,7 @@ function describeStatus(s: Status): string {
       : s.state === "finished"
         ? `Import ${s.import_id} is finished: ${s.rows_done} of ${s.total_rows} rows imported, ${s.rows_failed} failed.`
         : `Import ${s.import_id} was ${s.state}: ${s.reason ?? "no reason was recorded."} ${s.rows_done} of ${s.total_rows} rows were imported, ${s.rows_failed} failed, ${s.rows_waiting} were not processed.`;
-  const lines = s.failures.map((f) => `- Row ${f.row}${f.order_no ? ` (${f.order_no})` : ""}: ${f.reason}`);
+  const lines = s.failures.map((f) => `- Row ${f.row}${f.order_no ? ` (${quoteValue(f.order_no, 60)})` : ""}: ${f.reason}`);
   if (s.failures_not_shown > 0) lines.push(`- ...and ${s.failures_not_shown} more failed rows not listed here.`);
   return [head, ...(lines.length > 0 ? ["Failed rows:", ...lines] : [])].join("\n");
 }
@@ -71,6 +72,7 @@ export function registerGetImportStatus(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

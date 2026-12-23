@@ -34,13 +34,18 @@ const MaxAge = z.number().int().min(0).nullish();
 const EventRequest = { name: z.string().max(100), arguments: z.unknown().optional() };
 
 const PollParams = z.looseObject({ ...EventRequest, cursor: Cursor, maxAgeMs: MaxAge, maxEvents: z.number().int().min(1).nullish() });
+// The address and the secret come from the client and are stored, so each is bounded here, before anything
+// reads it: the same 2048 characters parseCallbackUrl allows, and a secret of 24 to 64 bytes is at most
+// about 90 characters once written down (webhook.ts), so 200 is far past any real one.
+const CallbackUrl = z.string().max(2048, { error: "The address is too long: at most 2048 characters." });
+const CallbackSecret = z.string().max(200, { error: "The secret is too long." });
 const SubscribeParams = z.looseObject({
   ...EventRequest,
   cursor: Cursor,
   ttlMs: z.number().int().min(0).nullish(),
-  delivery: z.looseObject({ mode: z.string().optional(), url: z.string(), secret: z.string().optional() }),
+  delivery: z.looseObject({ mode: z.string().max(20).optional(), url: CallbackUrl, secret: CallbackSecret.optional() }),
 });
-const UnsubscribeParams = z.looseObject({ ...EventRequest, delivery: z.looseObject({ url: z.string() }) });
+const UnsubscribeParams = z.looseObject({ ...EventRequest, delivery: z.looseObject({ url: CallbackUrl }) });
 export const StreamParams = z.looseObject({ ...EventRequest, cursor: Cursor, maxAgeMs: MaxAge, heartbeatMs: z.number().int().min(0).nullish() });
 
 export function registerEventHandlers(server: McpServer, env: Env): void {

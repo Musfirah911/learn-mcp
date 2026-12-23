@@ -117,7 +117,8 @@ describe("get_import_status", () => {
     expect(status.failures.map((f) => f.row)).toEqual(Array.from({ length: 10 }, (_, i) => 61 + i));
     const text = done.content[0]!.text;
     expect(text).toContain(`Import ${importId} is finished: 60 of 75 rows imported, 15 failed.`);
-    expect(text).toContain("- Row 61 (IMP-S-BAD-1): No product named");
+    // The reason is the server's own sentence; the cells it echoes were quoted when it was written (src/imports/rows.ts).
+    expect(text).toContain('- Row 61 ("IMP-S-BAD-1"): No product named');
     expect(text).toContain("- ...and 5 more failed rows not listed here.");
     // Small enough for a model's context, however many rows failed.
     expect(JSON.stringify(done).length).toBeLessThan(5000);

@@ -2,6 +2,7 @@ import { CLIENT_CAPABILITIES_META_KEY, type CallToolResult } from "@modelcontext
 import * as z from "zod";
 import { errorCode, forTenant } from "../db/client";
 import type { TenantContext } from "../tenant/context";
+import { currentRole } from "../tenant/resolve";
 import {
   CANCELLED_BY_ADMIN,
   CANCELLED_BY_STARTER,
@@ -12,6 +13,7 @@ import {
   summaryLines,
   yearsLabel,
 } from "./schema";
+import { withUntrustedNotice } from "../tools/untrusted";
 import { type ReportView, readReport, stopReport } from "./store";
 
 /**
@@ -105,6 +107,14 @@ export async function loadOwnedReport(env: Env, tenant: TenantContext, taskId: s
 /** True while the run's row says it is still going, so it can still be cancelled. */
 export const isOpen = (report: ReportView): boolean => report.status === "running" || report.status === "awaiting_approval";
 
+/** Said when the caller lost the right to cancel between the start of the request and the change (SECURITY.md R11). */
+export const CANCEL_NOT_ALLOWED =
+  "You are no longer allowed to cancel this report (you may have been removed from the company, or your role changed), so nothing was changed.";
+
+/** Said when the person answering a report's question is no longer a member of the company. */
+export const ANSWER_NOT_ALLOWED =
+  "You are no longer a member of this company, so your answer wasn't passed on. Nothing was changed.";
+
 /** Said when the row couldn't be updated, so nothing was cancelled and the run may still be going. */
 export const CANCEL_FAILED = "Something went wrong while cancelling the report, so it may still be running. Please try cancelling again in a moment.";
 
@@ -120,10 +130,21 @@ export const CANCEL_FAILED = "Something went wrong while cancelling the report, 
  *   2. Then the Workflow instance is terminated. If that fails the report is already cancelled in
  *      the row, which is what the person sees; the run ends at its next step. Only logged.
  *
+ * Before the row is changed, the caller's membership and role are read from D1 again: the guard read
+ * them when the request began, and a person removed or demoted since then must not stop someone
+ * else's report. Returns "not_allowed", changing nothing, when they no longer may.
+ *
  * `logAs` names the caller in the log line ({ method } or { tool }), never the report's data.
  */
-export async function cancelOpenReport(env: Env, tenant: TenantContext, report: ReportView, logAs: Record<string, string>): Promise<boolean> {
+export async function cancelOpenReport(
+  env: Env,
+  tenant: TenantContext,
+  report: ReportView,
+  logAs: Record<string, string>,
+): Promise<boolean | "not_allowed"> {
   if (!isOpen(report)) return false;
+  const role = await currentRole(env.AUTH_DB, tenant.userId, tenant.orgId);
+  if (role === null || (report.createdBy !== tenant.userId && role !== "admin")) return "not_allowed";
   const reason = report.createdBy === tenant.userId ? CANCELLED_BY_STARTER : CANCELLED_BY_ADMIN;
   await forTenant(env, tenant, (db) => stopReport(db, tenant.orgId, report.reportId, "refused", reason, null));
   try {
@@ -242,7 +263,9 @@ function publishedResult(report: ReportView): CallToolResult {
     `Report ${report.reportId} for ${yearsLabel(report.year, report.endYear)} was published${report.publishedAt ? ` at ${report.publishedAt}` : ""}.`,
     ...(report.summary ? summaryLines(report.summary) : []),
   ];
-  return {
+  // tasks/get doesn't go through registerTenantTool, so the notice that the names in the summary were typed by
+  // outsiders is added here, the same way (SECURITY.md R3).
+  return withUntrustedNotice({
     content: [{ type: "text", text: lines.join("\n") }],
     structuredContent: {
       report_id: report.reportId,
@@ -251,7 +274,7 @@ function publishedResult(report: ReportView): CallToolResult {
       published_at: report.publishedAt,
       summary: report.summary,
     },
-  };
+  });
 }
 
 /**

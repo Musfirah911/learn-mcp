@@ -10,6 +10,7 @@
 //   4. deletes the branch when the run ends.
 
 import { randomBytes } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
@@ -25,6 +26,11 @@ import {
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const root = project.config.root;
   const config = readConfig(join(root, ".env"));
+
+  // Source files the security tests read as text (the Workers runtime can't read files). Read first, so a missing
+  // file fails the run before a Neon branch is made.
+  const widgetSources = readSources(join(root, "widgets"));
+  const hyperdriveScript = readFileSync(join(root, "make-hyperdrive.mjs"), "utf8");
 
   const branch = await createTestBranch(config);
   console.log(`Test database: Neon branch ${branch.branchName}`);
@@ -58,12 +64,25 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide("enterpriseOwnerDatabaseUrl", enterpriseOwnerUrl);
   // The Workers runtime can't read the files itself, so pass their names on.
   project.provide("migrationFiles", (await readMigrations(migrationsDir)).map((m) => m.file));
+  project.provide("widgetSources", widgetSources);
+  project.provide("hyperdriveScript", hyperdriveScript);
 
   // Vitest calls this when the run ends, whether the tests passed or failed.
   return async () => {
     await deleteTestBranch(config, branch.branchId);
     console.log(`Deleted Neon branch ${branch.branchName}`);
   };
+}
+
+/** Every .ts and .tsx file under the widgets folder (not the built dist), as relative path to text. */
+function readSources(dir: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    const parts = name.split(/[\\/]/);
+    if (parts.includes("dist") || parts.includes("node_modules") || !/\.tsx?$/.test(name)) continue;
+    found[parts.join("/")] = readFileSync(join(dir, name), "utf8");
+  }
+  return found;
 }
 
 function readConfig(envFile: string): NeonTestConfig {

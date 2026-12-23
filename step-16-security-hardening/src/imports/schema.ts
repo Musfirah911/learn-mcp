@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { TenantEnvelopeSchema } from "../tenant/keys";
+import { EARLIEST_DATE, isVisibleText } from "../tools/validation";
 
 /**
  * The shapes shared by the two ends of the order-imports queue: the tool that
@@ -46,7 +47,13 @@ export const ImportMessageSchema = z.strictObject({
   /** Who the work is for. The consumer re-checks this person's membership and role. */
   tenant: TenantEnvelopeSchema,
   importId: z.uuid(),
-  rows: z.array(ImportRowSchema).min(1).max(MAX_ROWS),
+  // Up to MAX_ROWS because an order with more than 50 lines gets a message of its own (csv.ts). The whole
+  // file is at most MAX_CSV_BYTES, so a message stays well under the queue's 128 KB limit.
+  rows: z
+    .array(ImportRowSchema)
+    .min(1)
+    .max(MAX_ROWS)
+    .refine((rows) => new Set(rows.map((r) => r.rowNo)).size === rows.length, { error: "row numbers must be unique" }),
 });
 
 export type ImportMessage = z.infer<typeof ImportMessageSchema>;
@@ -68,8 +75,12 @@ export const ValidRowSchema = z.object({
   orderNo: z
     .string()
     .min(1, { error: "order_no is empty." })
-    .max(50, { error: "order_no is longer than 50 characters." }),
-  orderDate: z.iso.date({ error: "order_date must be a date written YYYY-MM-DD." }),
+    .max(50, { error: "order_no is longer than 50 characters." })
+    .refine(isVisibleText, { error: "order_no has a control or invisible character in it." }),
+  orderDate: z.iso
+    .date({ error: "order_date must be a date written YYYY-MM-DD." })
+    // Only the lower bound: a date in the future already gets its own, clearer reason in rows.ts.
+    .refine((day) => day >= EARLIEST_DATE, { error: `order_date can't be before ${EARLIEST_DATE}.` }),
   customerEmail: z
     .string()
     .min(1, { error: "customer_email is empty." })
@@ -83,7 +94,8 @@ export const ValidRowSchema = z.object({
   unitPrice: z
     .string()
     .regex(/^[0-9]{1,8}(\.[0-9]{1,2})?$/, { error: "unit_price must be a plain number with at most 2 decimals, such as 89.00." })
-    .transform(Number),
+    .transform(Number)
+    .refine((n) => n <= MAX_UNIT_PRICE, { error: `unit_price can be at most ${MAX_UNIT_PRICE}.` }),
 });
 
 export type ValidRow = z.infer<typeof ValidRowSchema>;

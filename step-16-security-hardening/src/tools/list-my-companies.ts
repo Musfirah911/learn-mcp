@@ -3,6 +3,7 @@ import * as z from "zod";
 import { MAX_COMPANIES, listMyCompanies } from "../company/members";
 import { registerTenantTool } from "../tenant/tool";
 import { withStorage } from "./errors";
+import { quoteValue } from "./untrusted";
 
 // No input: the list is always the caller's own, by the user in the token.
 const inputSchema = z.strictObject({});
@@ -37,6 +38,7 @@ export function registerListMyCompanies(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -47,7 +49,7 @@ export function registerListMyCompanies(server: McpServer, env: Env): void {
     async (_args, tenant) =>
       withStorage("list_my_companies", "Try again in a moment.", async () => {
         const { companies, truncated } = await listMyCompanies(env.AUTH_DB, tenant);
-        const lines = companies.map((c) => `- ${c.name} (${c.role})${c.current ? ": this connection works here" : ""}`);
+        const lines = companies.map((c) => `- ${quoteValue(c.name)} (${c.role})${c.current ? ": this connection works here" : ""}`);
         const text = [
           `You belong to ${companies.length}${truncated ? "+" : ""} compan${companies.length === 1 ? "y" : "ies"}:`,
           ...lines,

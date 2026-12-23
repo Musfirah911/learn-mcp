@@ -80,7 +80,7 @@ describe("create_order saves an order", () => {
       ],
       total: 208.7,
     });
-    expect(result.content[0]!.text).toMatch(/^Created SO-2025-0306 for Al-Noor Traders on 2025-12-31, total 208\.70 USD/);
+    expect(result.content[0]!.text).toMatch(/^Created SO-2025-0306 for "Al-Noor Traders" on 2025-12-31, total 208\.70 USD/);
 
     // Read it back as the connector: one header, two lines, prices from the catalog.
     expect(await orderCount(orgId)).toBe(before + 1);

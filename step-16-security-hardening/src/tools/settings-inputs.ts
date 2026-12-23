@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { CompanySettings } from "../sales/settings";
+import { type CompanySettings, MAX_THRESHOLD } from "../sales/settings";
 
 /** Shared by the two settings tools: input rules and the text summary. */
 
@@ -8,8 +8,8 @@ export const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ] as const;
 
-/** A sales threshold above this is surely a typo (a hundred million). */
-export const MAX_THRESHOLD = 100_000_000;
+// MAX_THRESHOLD lives with the store (src/sales/settings.ts), which also checks it; re-exported for the tools.
+export { MAX_THRESHOLD };
 
 /** True for a currency code the runtime knows (ISO 4217), such as USD or PKR. */
 function isKnownCurrency(code: string): boolean {
@@ -20,6 +20,9 @@ export const currencyInput = z
   .string()
   .trim()
   .toUpperCase()
+  // A length limit as well as the pattern, so the advertised schema bounds the text. abort stops the checks after
+  // it, so a too-long value gets this sentence once, not twice.
+  .max(3, { error: "currency must be a three-letter ISO 4217 code, such as USD, EUR or PKR.", abort: true })
   .regex(/^[A-Z]{3}$/, { error: "currency must be a three-letter ISO 4217 code, such as USD, EUR or PKR." })
   .refine(isKnownCurrency, { error: "currency isn't a known ISO 4217 code. Use one such as USD, EUR or PKR." })
   .describe("Three-letter ISO 4217 currency code, such as USD, EUR or PKR.");

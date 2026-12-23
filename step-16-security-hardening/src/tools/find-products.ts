@@ -6,13 +6,11 @@ import { nearestProducts } from "../search/queries";
 import { productThresholdFor } from "../search/thresholds";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
+import { quoteValue } from "./untrusted";
+import { text } from "./validation";
 
 const inputSchema = z.strictObject({
-  query: z
-    .string()
-    .trim()
-    .min(3)
-    .max(200)
+  query: text("query", 200, 3)
     .describe("What the customer needs, in plain words, such as \"something to stop pipe leaks\"."),
   limit: z.number().int().min(1).max(10).optional().describe("How many products at most. Default 5."),
 });
@@ -47,6 +45,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ query, limit }, tenant) => {
@@ -69,7 +68,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
             structuredContent: { abstained: true, message: NONE_MESSAGE, products: [] },
           };
         }
-        const text = products.map((p) => `- ${p.name}, ${p.price.toFixed(2)} USD (${p.similarity.toFixed(2)}): ${p.description}`).join("\n");
+        const text = products.map((p) => `- ${quoteValue(p.name)}, ${p.price.toFixed(2)} USD (${p.similarity.toFixed(2)}): ${quoteValue(p.description, 300)}`).join("\n");
         return {
           content: [{ type: "text" as const, text: `Closest products:\n${text}` }],
           structuredContent: { abstained: false, products },

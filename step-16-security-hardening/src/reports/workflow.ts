@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { type Db, type DbEnv, forTenant } from "../db/client";
 import { type ResolveEnv, currentRole, resolveForWork } from "../tenant/resolve";
+import { type ServiceIdentity, serviceIdentity, serviceWork } from "../tenant/service";
 import type { TenantEnvelope } from "../tenant/keys";
 import {
   APPROVAL_EVENT,
@@ -279,6 +280,7 @@ async function logged<T>(
   step: string,
   run: () => Promise<T>,
   outcomeOf: (result: T) => string = (result) => (isStopped(result) ? "stopped" : "ok"),
+  service?: ServiceIdentity<"report-recorder">,
 ): Promise<T> {
   const started = Date.now();
   let outcome = "error";
@@ -295,7 +297,9 @@ async function logged<T>(
         step,
         reportId,
         orgId: tenant.orgId,
-        userId: tenant.userId,
+        // Who did it: the person the step acts for, or the service identity of a step that acts for no one
+        // (then the person is only `startedBy`). SECURITY.md R11.
+        ...(service ? { actor: service.actor, startedBy: tenant.userId } : { userId: tenant.userId, actor: `user:${tenant.userId}` }),
         requestId: tenant.requestId,
         outcome,
         durationMs: Date.now() - started,
@@ -411,40 +415,57 @@ async function publishUnlogged(
   payload: unknown,
 ): Promise<{ outcome: "published" | "refused" | "not_published" }> {
   const approval = ApprovalPayloadSchema.safeParse(payload);
+  // Only the company's placement is needed here; who may publish is read below, right before the write.
   const starter = await resolveForWork(env, tenant);
   if ("refused" in starter) return { outcome: "not_published" };
-
-  let refusal: string | null = null;
-  let approverId = "";
-  if (starter.role === null) {
-    refusal =
-      "The report was not published because the person who started it is no longer a member of the company. Ask a current admin to start a new report.";
-  } else if (!approval.success) {
-    refusal = "The report was not published because the approval didn't say who gave it. Ask an admin to approve it again.";
-  } else {
-    approverId = approval.data.approverId;
-    if ((await currentRole(env.AUTH_DB, approverId, tenant.orgId)) !== "admin") {
-      refusal =
-        "The report was not published because the person who approved it is no longer an admin of the company. Ask a current admin to start a new report and approve it.";
-    }
-  }
 
   return forTenant(env, starter.company, async (db) => {
     const row = await findReport(db, tenant.orgId, reportId);
     if (!row || row.createdBy !== tenant.userId) return { outcome: "not_published" as const };
-    if (refusal) {
-      await stopReport(db, tenant.orgId, reportId, "refused", refusal, "publish-report");
+
+    // Opening the connection and reading the row can take seconds (a sleeping database), and the report was
+    // approved after days of waiting. So both people are read from D1 again here, after both, right before the
+    // write and in the same transaction. If either has lost their right, nothing is published (SECURITY.md R11).
+    const who = await whoMayPublish(env, tenant, approval);
+    if ("refusal" in who) {
+      await stopReport(db, tenant.orgId, reportId, "refused", who.refusal, "publish-report");
       return { outcome: "refused" as const };
     }
-    const status = await publishReport(db, tenant.orgId, reportId, approverId);
+    const status = await publishReport(db, tenant.orgId, reportId, who.approverId);
     return { outcome: status === "published" ? ("published" as const) : ("not_published" as const) };
   });
 }
 
+/** The approver to record, or the plain reason the report must not be published. Reads both people from D1 now. */
+export async function whoMayPublish(
+  env: WorkflowEnv,
+  tenant: TenantEnvelope,
+  approval: ReturnType<typeof ApprovalPayloadSchema.safeParse>,
+): Promise<{ approverId: string } | { refusal: string }> {
+  if ((await currentRole(env.AUTH_DB, tenant.userId, tenant.orgId)) === null) {
+    return {
+      refusal:
+        "The report was not published because the person who started it is no longer a member of the company. Ask a current admin to start a new report.",
+    };
+  }
+  if (!approval.success) {
+    return { refusal: "The report was not published because the approval didn't say who gave it. Ask an admin to approve it again." };
+  }
+  if ((await currentRole(env.AUTH_DB, approval.data.approverId, tenant.orgId)) !== "admin") {
+    return {
+      refusal:
+        "The report was not published because the person who approved it is no longer an admin of the company. Ask a current admin to start a new report and approve it.",
+    };
+  }
+  return { approverId: approval.data.approverId };
+}
+
 /**
  * Records that a run ended without a report. It acts for no person, so it
- * checks no role: it only writes a reason into the company's own row, and only
- * for a run that company really has and this user started.
+ * runs as its own service identity, `service:report-recorder` (src/tenant/service.ts),
+ * and checks no role: it only writes a reason into the company's own row, and only
+ * for a run that company really has and this user started. Its one permitted
+ * action is recording that stop; it can never publish.
  */
 async function recordStop(
   env: WorkflowEnv,
@@ -454,7 +475,14 @@ async function recordStop(
   reason: string,
   step: string,
 ): Promise<{ outcome: string }> {
-  return logged(tenant, reportId, RECORD_STEP[status], () => recordStopUnlogged(env, tenant, reportId, status, reason, step), (r) => r.outcome);
+  return logged(
+    tenant,
+    reportId,
+    RECORD_STEP[status],
+    () => recordStopUnlogged(env, tenant, reportId, status, reason, step),
+    (r) => r.outcome,
+    serviceIdentity("report-recorder", tenant),
+  );
 }
 
 async function recordStopUnlogged(
@@ -465,11 +493,12 @@ async function recordStopUnlogged(
   reason: string,
   step: string,
 ): Promise<{ outcome: string }> {
-  const resolved = await resolveForWork(env, tenant);
-  if ("refused" in resolved) return { outcome: "unrecorded" };
-  return forTenant(env, resolved.company, async (db) => {
+  const service = await serviceWork(env, tenant, "report-recorder");
+  if ("refused" in service) return { outcome: "unrecorded" };
+  return forTenant(env, service.company, async (db) => {
     const row = await findReport(db, tenant.orgId, reportId);
     if (!row || row.createdBy !== tenant.userId) return { outcome: "unrecorded" };
+    service.allow("record_report_stop");
     await stopReport(db, tenant.orgId, reportId, status, reason, step);
     return { outcome: status };
   });

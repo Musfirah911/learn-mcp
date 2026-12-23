@@ -4,7 +4,9 @@ import { errorCode, forTenant } from "../db/client";
 import { CONFIRM_EVENT, type ConfirmPayload } from "../reports/schema";
 import { claimConfirmation, countOrdersInRange, releaseConfirmation } from "../reports/store";
 import {
+  ANSWER_NOT_ALLOWED,
   CANCEL_FAILED,
+  CANCEL_NOT_ALLOWED,
   TASKS_EXTENSION,
   TASKS_NOT_DECLARED,
   TASK_NOT_FOUND,
@@ -20,6 +22,7 @@ import {
 } from "../reports/tasks";
 import type { ReportView } from "../reports/store";
 import { type TenantContext, requireTenant } from "../tenant/context";
+import { currentRole } from "../tenant/resolve";
 
 /**
  * The Tasks extension's methods (spec 2026-07-28), served by the same
@@ -45,8 +48,12 @@ const TaskParams = z.looseObject({ taskId: z.string().max(200) });
 /** One answer to the elicitation form: accept (with the form's values), decline or cancel. */
 const ElicitationAnswer = z.looseObject({
   action: z.enum(["accept", "decline", "cancel"]),
-  content: z.looseObject({ confirm: z.boolean().optional() }).optional(),
+  // Only the one field the question asks for; anything else the client adds is dropped, not kept.
+  content: z.object({ confirm: z.boolean().optional() }).optional(),
 });
+
+/** The form has one question, so a reply with many answers isn't a reply to it. */
+const MAX_ANSWERS = 10;
 
 export function registerTaskHandlers(server: McpServer, env: Env): void {
   // Tell clients, in server/discover, that this server can hand out tasks.
@@ -73,6 +80,9 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
     // multi-round-trip field a retried tool call carries). They are keyed by the IDs of the questions
     // the task asked, and come from the client: untrusted until read below.
     const inputResponses = ctx.mcpReq.inputResponses;
+    if (inputResponses && Object.keys(inputResponses).length > MAX_ANSWERS) {
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, "That reply holds far more answers than the report asked for, so it was ignored. Nothing was changed.");
+    }
     return logged("tasks/update", tenant, async () => {
       // Only the person who started the report may answer its question: not an admin, not a colleague.
       const report = await ownedOrThrow(env, tenant, taskId, "answer", "tasks/update", ANSWER_FAILED);
@@ -82,6 +92,10 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
       const accept = readAnswer(report, inputResponses);
       if (accept === null) return {};
       if (!waitingForAnswer(report)) return {};
+
+      // The guard read this person's membership when the request began. Read it again right before the write
+      // (SECURITY.md R11): someone removed since then must not answer for the company.
+      if (!(await stillMember(env, tenant))) throw new ProtocolError(ProtocolErrorCode.InvalidParams, ANSWER_NOT_ALLOWED);
 
       // Take the question first, in one atomic UPDATE: the first answer wins, and the question isn't offered
       // again while the run checks it. If the event can't be sent the question is put back.
@@ -116,16 +130,29 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
     return logged("tasks/cancel", tenant, async () => {
       // The person who started it, or a company admin.
       const report = await ownedOrThrow(env, tenant, taskId, "manage", "tasks/cancel", CANCEL_FAILED);
-      // The same rule as the cancel_sales_report tool. A task that has already ended is acknowledged, and nothing changes.
+      // The same rule as the cancel_sales_report tool, including the fresh read of the caller's membership and
+      // role right before the change. A task that has already ended is acknowledged, and nothing changes.
       try {
-        await cancelOpenReport(env, tenant, report, { method: "tasks/cancel" });
+        const cancelled = await cancelOpenReport(env, tenant, report, { method: "tasks/cancel" });
+        if (cancelled === "not_allowed") throw new ProtocolError(ProtocolErrorCode.InvalidParams, CANCEL_NOT_ALLOWED);
       } catch (error) {
+        if (error instanceof ProtocolError) throw error;
         console.error(JSON.stringify({ method: "tasks/cancel", event: "storage_error", code: errorCode(error) }));
         throw new ProtocolError(ProtocolErrorCode.InternalError, CANCEL_FAILED);
       }
       return {};
     });
   });
+}
+
+/** True while the caller is still a member of their company, read from D1 now. Fails closed: an error is "not a member". */
+async function stillMember(env: Env, tenant: TenantContext): Promise<boolean> {
+  try {
+    return (await currentRole(env.AUTH_DB, tenant.userId, tenant.orgId)) !== null;
+  } catch (error) {
+    console.error(JSON.stringify({ method: "tasks/update", event: "membership_check_failed", code: errorCode(error) }));
+    return false;
+  }
 }
 
 const CHECK_FAILED =

@@ -5,6 +5,7 @@ import { isPagePath, renderPage } from "./auth/pages";
 import { handleEventMessage, isEventWork } from "./events/consumer";
 import { isStreamRequest, serveEventStream } from "./events/stream";
 import { handleImportBatch } from "./imports/consumer";
+import { MAX_MCP_BODY_BYTES, tooLargeResponse, withinLimit } from "./limits";
 import { createServer } from "./server";
 
 // A Durable Object class must be exported from the Worker's entry module.
@@ -23,6 +24,11 @@ export default {
     const { pathname } = new URL(request.url);
 
     if (pathname === MCP_ROUTE) {
+      // Refuse an oversized body before the guard or the SDK read it (SECURITY.md R7).
+      const sized = await withinLimit(request, MAX_MCP_BODY_BYTES);
+      if (!sized) return tooLargeResponse();
+      request = sized;
+
       // Every /mcp request needs a valid access token. The guard checks it,
       // resolves the tenant context (company, user, current role, tier), and
       // passes it on as authInfo. Tools receive it through registerTenantTool.

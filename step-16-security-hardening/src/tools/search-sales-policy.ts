@@ -6,15 +6,13 @@ import { nearestPassages } from "../search/queries";
 import { POLICY_TOP_K, thresholdFor } from "../search/thresholds";
 import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
+import { quoteValue } from "./untrusted";
+import { text } from "./validation";
 
 // Only the question. The company comes from the verified token, so there is
 // no field for one, and a strict object refuses an extra argument.
 const inputSchema = z.strictObject({
-  question: z
-    .string()
-    .trim()
-    .min(3)
-    .max(500)
+  question: text("question", 500, 3)
     .describe("The question in the user's own words, such as \"how much discount can I give a big customer?\"."),
 });
 
@@ -54,6 +52,7 @@ export function registerSearchSalesPolicy(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question }, tenant) => {
@@ -78,7 +77,7 @@ export function registerSearchSalesPolicy(server: McpServer, env: Env): void {
           };
         }
         const text = passages
-          .map((p) => `- ${p.document}, line ${p.line} (${p.similarity.toFixed(2)}): ${p.text}`)
+          .map((p) => `- ${p.document}, line ${p.line} (${p.similarity.toFixed(2)}): ${quoteValue(p.text, 600)}`)
           .join("\n");
         return {
           content: [{ type: "text" as const, text: `Closest policy rules, cite the document and line you use:\n${text}` }],

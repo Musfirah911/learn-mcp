@@ -1,4 +1,5 @@
 import type { Db } from "../db/client";
+import { quoteValue } from "../tools/untrusted";
 
 /**
  * compare_designs' own queries over the old flat spreadsheet. They live here,
@@ -52,7 +53,7 @@ export async function findAnomalies(db: Db, orgId: string): Promise<Anomaly[]> {
       kind: "update",
       explanation:
         "The spreadsheet repeats each customer's city on every row, so a move must change every row, and a change that missed some left the customer in two cities. The normalized design stores the city once, in customers.",
-      examples: cities.rows.map((r) => `${r.customer} appears in ${r.cities} across ${r.rows} rows`),
+      examples: cities.rows.map((r) => `${quoteValue(r.customer)} appears in ${quoteValue(r.cities)} across ${r.rows} rows`),
     });
   }
 
@@ -69,7 +70,7 @@ export async function findAnomalies(db: Db, orgId: string): Promise<Anomaly[]> {
     anomalies.push({
       kind: "first_normal_form",
       explanation: `${multi.rows[0]?.total} rows list several products in one cell, with unit_price and quantity empty, so those products' units are missing from any count and the cell is counted as a product of its own. The normalized design has one order_items row per product.`,
-      examples: multi.rows.map((r) => `${r.order_no}: "${r.product_name}"`),
+      examples: multi.rows.map((r) => `${quoteValue(r.order_no)}: ${quoteValue(r.product_name)}`),
     });
   }
 
@@ -94,7 +95,7 @@ export async function findAnomalies(db: Db, orgId: string): Promise<Anomaly[]> {
       explanation:
         "Some products are recorded only by a single order, so deleting that order would delete the product, its price and possibly its category from the spreadsheet. The normalized design keeps products and categories in their own tables.",
       examples: single.rows.map(
-        (r) => `${r.product} exists only through ${r.order_no}${r.only_in_category ? `, and so does its category ${r.category}` : ""}`,
+        (r) => `${quoteValue(r.product)} exists only through ${quoteValue(r.order_no)}${r.only_in_category ? `, and so does its category ${quoteValue(r.category)}` : ""}`,
       ),
     });
   }

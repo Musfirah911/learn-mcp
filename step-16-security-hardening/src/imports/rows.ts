@@ -1,4 +1,5 @@
 import type { Db } from "../db/client";
+import { quoteValue } from "../tools/untrusted";
 import { type ImportRow, type ValidRow, ValidRowSchema } from "./schema";
 import { type NewImportedOrder, type RowOutcome, customersByEmail, insertOrders, productsByName } from "./store";
 
@@ -48,13 +49,13 @@ export async function importRows(db: Db, orgId: string, rows: ImportRow[], today
     let draft = drafts.get(value.orderNo);
 
     let problem: string | null = null;
-    if (!customerId) problem = `No customer with the email "${value.customerEmail}" was found. Add the customer first, or fix the email.`;
-    else if (productId === "none") problem = `No product named "${value.product}" was found. Use the exact catalog name.`;
-    else if (productId === "many") problem = `More than one product is named "${value.product}" apart from upper and lower case. Use the exact catalog name.`;
+    if (!customerId) problem = `No customer with the email ${quoteValue(value.customerEmail, 80)} was found. Add the customer first, or fix the email.`;
+    else if (productId === "none") problem = `No product named ${quoteValue(value.product, 80)} was found. Use the exact catalog name.`;
+    else if (productId === "many") problem = `More than one product is named ${quoteValue(value.product, 80)} apart from upper and lower case. Use the exact catalog name.`;
     else if (draft && draft.badRow === null && (draft.customerId !== customerId || draft.orderDate !== value.orderDate)) {
-      problem = `This line's customer or date differs from the first line of order ${value.orderNo}. One order has one customer and one date.`;
+      problem = `This line's customer or date differs from the first line of order ${quoteValue(value.orderNo, 40)}. One order has one customer and one date.`;
     } else if (draft?.lines.some((l) => l.productId === productId)) {
-      problem = `"${value.product}" is listed twice in order ${value.orderNo}. List each product once and add the quantities together.`;
+      problem = `${quoteValue(value.product, 80)} is listed twice in order ${quoteValue(value.orderNo, 40)}. List each product once and add the quantities together.`;
     }
 
     if (!draft) {
@@ -83,9 +84,9 @@ export async function importRows(db: Db, orgId: string, rows: ImportRow[], today
     for (const row of draft.rows) {
       if (outcomes.has(row.rowNo)) continue;
       if (draft.badRow !== null) {
-        fail(row, `Not imported because row ${draft.badRow} of the same order (${draft.orderNo}) failed. Fix that row and import the order again.`);
+        fail(row, `Not imported because row ${draft.badRow} of the same order (${quoteValue(draft.orderNo, 40)}) failed. Fix that row and import the order again.`);
       } else if (!saved.has(draft.orderNo)) {
-        fail(row, `An order numbered ${draft.orderNo} already exists, so this one was not imported.`);
+        fail(row, `An order numbered ${quoteValue(draft.orderNo, 40)} already exists, so this one was not imported.`);
       } else {
         outcomes.set(row.rowNo, { rowNo: row.rowNo, orderNo: row.orderNo, status: "done", reason: null });
       }

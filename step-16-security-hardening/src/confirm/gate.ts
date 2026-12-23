@@ -47,9 +47,12 @@ import { DECLINED, DETAILS_CHANGED, EXPIRED, MISSING, SOMEONE_ELSE, UNAVAILABLE,
 /** The argument a client without forms sends back on its second call. Tools add this to their input schema. */
 export const CONFIRMATION_TOKEN = "confirmation_token";
 
+/** Declared before confirmationTokenField, which uses it when this module loads. */
+const OVERSIZED = "That reply was far larger than a real confirmation, so it was refused. Nothing was changed. Please ask again.";
+
 export const confirmationTokenField = z
   .string()
-  .max(2000, { error: "confirmation_token is the exact text a confirmation gave you. Don't change it." })
+  .max(2000, { error: OVERSIZED })
   .optional()
   .describe(
     "Leave this out the first time. If a result asks for the user's confirmation and gives a confirmation_token, show the user what it says, and only if they agree call the tool again with exactly the same arguments and this token. It works once, for this user, and expires in a few minutes.",
@@ -61,6 +64,12 @@ export const CONFIRM_TTL_SECONDS = 300;
 /** The one field of the form, and the key the answer comes back under. */
 const FORM_KEY = "confirm";
 const WORD_FIELD = "confirm_word";
+/** The form offers at most this many characters (maxLength in the form), so a longer answer wasn't typed in it. */
+const WORD_MAX = 40;
+/** A sealed state or token is a few hundred characters; anything past this isn't one we made. */
+const SEALED_MAX = 4000;
+/** The form has one question. A reply with many answers isn't a reply to it. */
+const ANSWERS_MAX = 10;
 
 export type ConfirmConfig<A> = {
   /** The word the person types, in capitals, such as "REMOVE". Named in the form, so it is read, not guessed. */
@@ -167,7 +176,7 @@ function whyRefused(error: unknown): string {
 }
 
 /** What the form's answer must look like. The content comes from the client, so it is validated, never trusted. */
-const FormAnswer = z.object({ [WORD_FIELD]: z.string().max(100) });
+const FormAnswer = z.object({ [WORD_FIELD]: z.string().max(WORD_MAX) });
 
 /**
  * Decides whether a destructive call may run now. Returns `proceed: true`
@@ -231,7 +240,7 @@ export async function confirmGate<A extends Record<string, unknown>>(input: {
                     type: "string",
                     title: `Type ${confirm.word} to confirm`,
                     description: "Only the word. Never type a password, a token or payment details here.",
-                    maxLength: 40,
+                    maxLength: WORD_MAX,
                   },
                 },
                 required: [WORD_FIELD],
@@ -284,6 +293,11 @@ export async function confirmGate<A extends Record<string, unknown>>(input: {
   const echoed = ctx.mcpReq.requestState<unknown>();
   const answers = ctx.mcpReq.inputResponses;
 
+  // Bounds first, before anything is verified or parsed: these come from the client.
+  if ((typeof echoed === "string" && echoed.length > SEALED_MAX) || (answers && Object.keys(answers).length > ANSWERS_MAX)) {
+    return refuse(OVERSIZED);
+  }
+
   // The form path: a retry that carries the state we sealed.
   if (typeof echoed === "string") {
     const opened = await open(echoed, "form");
@@ -304,6 +318,7 @@ export async function confirmGate<A extends Record<string, unknown>>(input: {
 
   // The fallback path: the second call, with the token from the first.
   if (token !== undefined && token !== "") {
+    if (token.length > SEALED_MAX) return refuse(OVERSIZED);
     const opened = await open(token, "token");
     if ("proceed" in opened) return opened;
     return spend(opened);

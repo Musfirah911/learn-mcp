@@ -24,6 +24,7 @@
  */
 
 import type { Db } from "../db/client";
+import { quoteValue } from "../tools/untrusted";
 
 export const QUESTION_NAMES = [
   "monthly_revenue",
@@ -362,9 +363,19 @@ export const COMPARABLE_QUESTIONS = [
 
 export type ComparableQuestion = (typeof COMPARABLE_QUESTIONS)[number];
 
+/** A number, a year, a month or a date: nothing a person could write a sentence in. */
+const PLAIN_VALUE = /^-?\d+(\.\d+)?$|^\d{4}(-\d{2}(-\d{2})?)?$/;
+
+/** One cell as text. A name or label that a person typed is quoted and shortened (SECURITY.md R3); figures and dates are not. */
+function cellText(value: unknown): string {
+  if (value === null || value === undefined) return "none";
+  const text = String(value);
+  return typeof value === "string" && !PLAIN_VALUE.test(text) ? quoteValue(text) : text;
+}
+
 /** Formats rows as short text lines for the model, one row per line. */
 export function rowsAsText(columns: string[], rows: Row[]): string[] {
-  return rows.map((row) => "- " + columns.map((c) => `${c}: ${row[c] ?? "none"}`).join(", "));
+  return rows.map((row) => "- " + columns.map((c) => `${c}: ${cellText(row[c])}`).join(", "));
 }
 
 /** Which design to ask: the 3NF tables, or the old spreadsheet. */

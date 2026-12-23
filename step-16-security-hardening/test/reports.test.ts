@@ -335,11 +335,18 @@ describe("a report is built from real sales, approved by an admin and published"
         await instance.waitForStatus("complete");
         const steps = lines.filter((l) => l.includes(`"event":"report_step"`)).map((l) => JSON.parse(l) as Record<string, unknown>);
         expect(steps.map((s) => s.step)).toEqual(expect.arrayContaining(["check-imports-1", "compute-report", "record-expired"]));
+        const common = ["actor", "durationMs", "event", "orgId", "outcome", "reportId", "requestId", "step"];
         for (const entry of steps) {
-          expect(Object.keys(entry).sort()).toEqual(
-            ["durationMs", "event", "orgId", "outcome", "reportId", "requestId", "step", "userId"].sort(),
+          // A step done for the person is logged as them. A step that acts for no one (recording that the run
+          // ended) is logged as its own service identity, and the person is only `startedBy` (SECURITY.md R11).
+          const service = entry.actor === "service:report-recorder";
+          expect(Object.keys(entry).sort()).toEqual([...common, service ? "startedBy" : "userId"].sort());
+          expect(entry).toMatchObject(
+            service ? { orgId, reportId, startedBy: admin.userId } : { orgId, reportId, userId: admin.userId, actor: `user:${admin.userId}` },
           );
-          expect(entry).toMatchObject({ orgId, userId: admin.userId, reportId });
+        }
+        for (const entry of steps.filter((s) => String(s.step).startsWith("record-"))) {
+          expect(entry.actor).toBe("service:report-recorder");
         }
         // No customer or product name from the sales data reaches a log line.
         expect(lines.filter((l) => l.includes(`"event":"report_step"`)).join("\n")).not.toMatch(/Traders|Drill|Tape/i);

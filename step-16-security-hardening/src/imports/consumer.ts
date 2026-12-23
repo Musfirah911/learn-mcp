@@ -1,6 +1,8 @@
 import { type DbEnv, errorCode, forTenant } from "../db/client";
 import { type PublishEnv, publishEvents, recordTargetReached } from "../events/emit";
-import { type ResolveEnv, type WorkTenant, resolveForWork } from "../tenant/resolve";
+import type { Role } from "../tenant/context";
+import { type ResolveEnv, currentRole, resolveForWork } from "../tenant/resolve";
+import { serviceIdentity, serviceWork } from "../tenant/service";
 import { importRows } from "./rows";
 import { IMPORT_DLQ, type ImportMessage, ImportMessageSchema } from "./schema";
 import { findImport, finishedRows, lockImport, recordRows, stopImport } from "./store";
@@ -79,7 +81,7 @@ export async function handleImportBatch(batch: QueueBatch, env: ConsumerEnv): Pr
           queue: batch.queue,
           outcome,
           ...(parsed.success
-            ? { ...parsed.data.tenant, importId: parsed.data.importId, rows: parsed.data.rows.length, ...counts }
+            ? { ...whoActed(batch.queue, parsed.data), importId: parsed.data.importId, rows: parsed.data.rows.length, ...counts }
             : {}),
         }),
       );
@@ -88,6 +90,17 @@ export async function handleImportBatch(batch: QueueBatch, env: ConsumerEnv): Pr
 }
 
 type Handled = { outcome: Outcome; counts?: { done: number; failed: number }; eventIds?: string[] };
+
+/**
+ * The log fields that say who did the work (SECURITY.md R11). Work for a person is logged as that person;
+ * the dead-letter consumer acts for no one, so it is logged as its own service identity and the person who
+ * started the import is only named as `startedBy`.
+ */
+function whoActed(queue: string, message: ImportMessage): Record<string, string> {
+  const { orgId, userId, requestId } = message.tenant;
+  if (queue === IMPORT_DLQ) return { orgId, requestId, actor: serviceIdentity("import-dlq", message.tenant).actor, startedBy: userId };
+  return { orgId, userId, requestId, actor: `user:${userId}` };
+}
 
 async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<Handled> {
   // The starter's membership and role, read from D1 now, right before the
@@ -105,7 +118,7 @@ async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<
     if (!found || found.createdBy !== userId) return { outcome: "not_this_company" };
     if (found.status !== "queued") return { outcome: "import_stopped" };
 
-    const refusal = whyRefused(work);
+    const refusal = whyRefused(work.role);
     if (refusal) {
       await stopImport(db, orgId, message.importId, "refused", refusal);
       return { outcome: "refused" };
@@ -115,6 +128,15 @@ async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<
     const finished = await finishedRows(db, orgId, message.importId, message.rows.map((r) => r.rowNo));
     const fresh = message.rows.filter((r) => !finished.has(r.rowNo));
     if (fresh.length === 0) return { outcome: "already_done" };
+
+    // The read above came before this connection was opened and before the lock was won, either of which can
+    // take seconds (a sleeping database, another message of the same import). Read membership and role again
+    // right before the write, so someone removed or demoted in that time writes nothing.
+    const stillAllowed = whyRefused(await currentRole(env.AUTH_DB, userId, orgId));
+    if (stillAllowed) {
+      await stopImport(db, orgId, message.importId, "refused", stillAllowed);
+      return { outcome: "refused" };
+    }
 
     const outcomes = await importRows(db, orgId, fresh, new Date().toISOString().slice(0, 10));
     await recordRows(db, orgId, message.importId, outcomes);
@@ -131,12 +153,12 @@ async function handleMessage(message: ImportMessage, env: ConsumerEnv): Promise<
   return handled;
 }
 
-/** Why the import must stop, in words for the import's status, or null if it may go on. */
-function whyRefused(work: WorkTenant): string | null {
-  if (work.role === null) {
+/** Why the import must stop, in words for the import's status, or null if it may go on. `role` is the starter's current one. */
+function whyRefused(role: Role | null): string | null {
+  if (role === null) {
     return "Stopped: the user who started this import is no longer a member of the company. Rows already imported stay; the rest were not imported. An admin can import them again.";
   }
-  if (!ROLES_THAT_MAY_IMPORT.includes(work.role)) {
+  if (!ROLES_THAT_MAY_IMPORT.includes(role)) {
     return "Stopped: the user who started this import is no longer an admin of the company. Rows already imported stay; the rest were not imported. An admin can import them again.";
   }
   return null;
@@ -147,19 +169,25 @@ function whyRefused(work: WorkTenant): string | null {
  * rows will never be imported: mark them failed, so the import finishes
  * instead of waiting for ever. Rows that did get an outcome keep it.
  *
- * It acts for no person, so it checks no role: it only records a failure in
- * the company's own data, and only for an import that company really has.
+ * It acts for no person, so it runs as its own service identity,
+ * `service:import-dlq` (src/tenant/service.ts), not as the person who started
+ * the import: that person may be gone, and the log must not say they did this.
+ * Its only permitted action is marking rows failed. It never writes an order.
+ * It records a failure only for an import this company really has and that is
+ * still waiting: one that was refused or has already stopped is left as it is.
  */
 async function handleDeadLetter(message: ImportMessage, env: ConsumerEnv): Promise<Handled> {
-  const work = await resolveForWork(env, message.tenant);
-  if ("refused" in work) return { outcome: "company_unavailable" };
+  const service = await serviceWork(env, message.tenant, "import-dlq");
+  if ("refused" in service) return { outcome: "company_unavailable" };
   const { orgId, userId } = message.tenant;
 
-  return forTenant(env, work.company, async (db): Promise<Handled> => {
+  return forTenant(env, service.company, async (db): Promise<Handled> => {
     const found = await findImport(db, orgId, message.importId);
     if (!found || found.createdBy !== userId) return { outcome: "not_this_company" };
+    if (found.status !== "queued") return { outcome: "import_stopped" };
 
     await lockImport(db, orgId, message.importId);
+    service.allow("mark_import_rows_failed");
     await recordRows(
       db,
       orgId,

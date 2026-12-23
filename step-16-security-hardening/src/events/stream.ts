@@ -1,4 +1,5 @@
 import { type AuthInfo, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
+import { readTextWithin } from "../limits";
 import type { StreamMessage, StreamRequest } from "../state/event-state";
 import { userState } from "../state/stub";
 import { type TenantContext, requireTenant } from "../tenant/context";
@@ -45,14 +46,16 @@ export async function serveEventStream(request: Request, authInfo: AuthInfo, tim
   const tenant = requireTenant({ http: { authInfo } });
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
 
-  const text = await request.text();
+  // Stops reading at the limit, so a huge body is never held in memory (SECURITY.md R7).
+  const text = await readTextWithin(request, MAX_BODY);
   let body: { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown } | null = null;
   try {
-    if (text.length <= MAX_BODY) body = JSON.parse(text);
+    if (text !== null) body = JSON.parse(text);
   } catch {
     // Handled below, with the other malformed requests.
   }
-  const id = typeof body?.id === "string" || typeof body?.id === "number" ? body.id : null;
+  // The request's ID is echoed in every message of the stream, so a very long one is refused.
+  const id = (typeof body?.id === "string" && body.id.length <= 256) || typeof body?.id === "number" ? body.id : null;
   if (!body || body.jsonrpc !== "2.0" || id === null) return rpcError(id, ProtocolErrorCode.InvalidRequest, EVENT_MESSAGES.badRequest, 400);
 
   const params = StreamParams.safeParse(body.params);

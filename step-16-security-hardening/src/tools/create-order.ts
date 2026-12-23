@@ -7,6 +7,8 @@ import { publishEvents } from "../events/emit";
 import { tenantEnvelope } from "../tenant/keys";
 import { type CreatedOrder, type CreateOrderOutcome, createOrder } from "../sales/create-order";
 import { toolError, withStorage } from "./errors";
+import { quoteValue } from "./untrusted";
+import { dateField, hiddenCharacterError, isVisibleText } from "./validation";
 
 export const MAX_ITEMS = 20;
 export const MAX_QUANTITY = 10_000;
@@ -21,6 +23,7 @@ export const itemSchema = z.strictObject({
     .trim()
     .min(1, { error: "Each item needs a product name." })
     .max(200, { error: "A product name is at most 200 characters." })
+    .refine(isVisibleText, hiddenCharacterError("A product name"))
     .describe("The product's exact catalog name, such as \"Cordless Drill 18V\" (case doesn't matter)."),
   quantity: z
     .number({ error: "quantity must be a whole number." })
@@ -35,6 +38,7 @@ export const customerSchema = z
   .trim()
   .min(1, { error: "Give the customer's email or exact name." })
   .max(200, { error: "customer is at most 200 characters." })
+  .refine(isVisibleText, hiddenCharacterError("customer"))
   .describe("The customer's email (preferred, always unique) or their exact name, as listed by list_orders or get_sales_summary.");
 
 const inputSchema = z.strictObject({
@@ -44,8 +48,7 @@ const inputSchema = z.strictObject({
     .min(1, { error: "An order needs at least one item." })
     .max(MAX_ITEMS, { error: `An order can have at most ${MAX_ITEMS} items; split it into more than one order.` })
     .describe(`The products and quantities, 1 to ${MAX_ITEMS} items, each product listed once. Prices come from the catalog.`),
-  order_date: z.iso
-    .date({ error: "order_date must be a date written YYYY-MM-DD." })
+  order_date: dateField("order_date")
     .optional()
     .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
   confirmation_token: confirmationTokenField,
@@ -80,17 +83,17 @@ export function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): st
   switch (outcome.reason) {
     case "customer_not_found":
       return (
-        `No order was created: no customer "${outcome.customer}" was found. ` +
+        `No order was created: no customer ${quoteValue(outcome.customer)} was found. ` +
         "Check the spelling or use the customer's email; get_sales_summary with group_by customer lists customer names."
       );
     case "customer_ambiguous":
       return (
-        `No order was created: more than one customer is named "${outcome.customer}". ` +
-        `Ask the user which one, and call again with their email: ${outcome.emails.join(", ")}.`
+        `No order was created: more than one customer is named ${quoteValue(outcome.customer)}. ` +
+        `Ask the user which one, and call again with their email: ${outcome.emails.map((e) => quoteValue(e)).join(", ")}.`
       );
     case "products_not_found":
       return (
-        `No order was created: no product ${outcome.products.map((p) => `"${p}"`).join(", ")} was found. ` +
+        `No order was created: no product ${outcome.products.map((p) => quoteValue(p)).join(", ")} was found. ` +
         "Use exact catalog names; get_sales_summary with group_by product lists product names."
       );
   }
@@ -99,8 +102,8 @@ export function notFound(outcome: Exclude<CreateOrderOutcome, { ok: true }>): st
 /** The text summary of a saved order, shared with submit_draft. */
 export function describeCreated(order: CreatedOrder): string {
   return [
-    `Created ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total.toFixed(2)} USD:`,
-    ...order.lines.map((l) => `- ${l.product}: ${l.quantity} x ${l.unit_price.toFixed(2)} = ${l.line_total.toFixed(2)} USD`),
+    `Created ${order.order_no} for ${quoteValue(order.customer)} on ${order.order_date}, total ${order.total.toFixed(2)} USD:`,
+    ...order.lines.map((l) => `- ${quoteValue(l.product)}: ${l.quantity} x ${l.unit_price.toFixed(2)} = ${l.line_total.toFixed(2)} USD`),
   ].join("\n");
 }
 
@@ -123,6 +126,7 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "write",
+      untrustedText: true,
       confirm: {
         word: "ORDER",
         describe: ({ customer, items, order_date }) =>

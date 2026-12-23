@@ -19,6 +19,20 @@ export type CompanySettings = z.infer<typeof CompanySettingsSchema>;
 /** The values an admin may change. Every field is optional; at least one is given. */
 export type SettingsChanges = Partial<Omit<CompanySettings, "updated_at">>;
 
+/** A sales threshold above this is surely a typo (a hundred million). */
+export const MAX_THRESHOLD = 100_000_000;
+
+/**
+ * The store's own check of what it is about to write, so it doesn't rely on every caller having validated.
+ * The tool's schema (src/tools/settings-inputs.ts) is the friendly one, with plain messages and the ISO
+ * currency list; this one only keeps a bad value out of the database. The database has its own checks too.
+ */
+const SettingsChangesSchema = z.strictObject({
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  fiscal_year_start_month: z.number().int().min(1).max(12).optional(),
+  sales_threshold: z.number().min(0).max(MAX_THRESHOLD).multipleOf(0.01).optional(),
+});
+
 type Row = { currency: string; fiscal_year_start_month: number; sales_threshold: string; updated_at: Date };
 
 const COLUMNS = `currency, fiscal_year_start_month, sales_threshold, updated_at`;
@@ -48,8 +62,9 @@ export async function updateSettings(
   db: Db,
   orgId: string,
   userId: string,
-  changes: SettingsChanges,
+  unchecked: SettingsChanges,
 ): Promise<CompanySettings | null> {
+  const changes = SettingsChangesSchema.parse(unchecked);
   const { rows } = await db.query<Row>(
     `UPDATE public.company_settings
         SET currency                = COALESCE($2, currency),

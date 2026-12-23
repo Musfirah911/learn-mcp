@@ -13,10 +13,11 @@ export type SplitPolicy = { documentId: string; title: string; passages: Passage
 
 export class PolicyError extends Error {}
 
-const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A document's name: shared with the tool's input schema, so both refuse the same names. */
+export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function splitPolicy(documentId: string, text: string): SplitPolicy {
-  if (!SLUG.test(documentId)) {
+  if (!DOCUMENT_NAME.test(documentId)) {
     throw new PolicyError(`"${documentId}" is not a valid document name: use lower-case letters, digits and hyphens.`);
   }
   if (new TextEncoder().encode(text).length > MAX_POLICY_BYTES) {

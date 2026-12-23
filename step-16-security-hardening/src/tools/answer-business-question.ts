@@ -59,6 +59,7 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

@@ -155,7 +155,8 @@ describe("compare_designs", () => {
     expect(karachi?.normalized?.names).not.toContain("Al-Noor Traders");
 
     const update = anomalies.find((a) => a.kind === "update");
-    expect(update?.examples).toEqual([expect.stringMatching(/^Al-Noor Traders appears in Hyderabad and Karachi/)]);
+    // Values typed by outsiders are quoted in the examples (SECURITY.md R3).
+    expect(update?.examples).toEqual([expect.stringMatching(/^"Al-Noor Traders" appears in "Hyderabad and Karachi"/)]);
     expect(anomalies.map((a) => a.kind)).toEqual(["update", "first_normal_form", "delete", "insert"]);
   });
 
@@ -164,7 +165,7 @@ describe("compare_designs", () => {
     const flatOnly = result.structuredContent!.differences.filter((d) => d.normalized === null);
     expect(flatOnly.map((d) => d.key)).toContain("Claw Hammer 16 oz; Tape Measure 5 m");
     const del = result.structuredContent!.anomalies.find((a) => a.kind === "delete");
-    expect(del?.examples).toContain("Aluminium Ladder 6-step exists only through SO-2025-0301, and so does its category Access Equipment");
+    expect(del?.examples).toContain('"Aluminium Ladder 6-step" exists only through "SO-2025-0301", and so does its category "Access Equipment"');
   });
 
   it("agrees with itself on revenue: both designs give the same monthly totals", async () => {

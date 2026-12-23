@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { dateField } from "./validation";
 
 /**
  * Input and output pieces the sales tools share, so a year means the same
@@ -13,13 +14,11 @@ export const yearSchema = z
   .optional()
   .describe("Only count orders placed in this calendar year, such as 2025. Leave it out for all time.");
 
-export const fromSchema = z.iso
-  .date()
+export const fromSchema = dateField("from")
   .optional()
   .describe("First day to include, as YYYY-MM-DD, such as 2025-03-01. Leave it out to start from the first order.");
 
-export const toSchema = z.iso
-  .date()
+export const toSchema = dateField("to")
   .optional()
   .describe("Last day to include (inclusive), as YYYY-MM-DD, such as 2025-03-31. Leave it out to run to the latest order.");
 

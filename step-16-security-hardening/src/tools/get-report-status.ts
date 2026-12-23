@@ -61,6 +61,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
       outputSchema: ReportStatusResultSchema,
       ui: { resourceUri: TASK_STATUS_URI },
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

@@ -5,22 +5,37 @@ import { CONFIRMATION_TOKEN, confirmationTokenField } from "../confirm/gate";
 import { CompanyPlaybookSchema, PLAYBOOK_LIMITS } from "../sales/playbook";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, withStorage } from "./errors";
+import { isVisibleMultilineText, isVisibleText } from "./validation";
 
 // No control characters: the values are stored as plain data and shown to the model quoted.
 const noControl = (s: string) => !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(s);
 
 const inputSchema = z
   .strictObject({
-    monthly_revenue_target: z.number().min(0).max(PLAYBOOK_LIMITS.targetMax).optional().describe("The company's monthly revenue target, in its currency. 0 or more."),
+    monthly_revenue_target: z
+      .number({ error: "monthly_revenue_target must be a number." })
+      .min(0, { error: "monthly_revenue_target can't be negative." })
+      .max(PLAYBOOK_LIMITS.targetMax, { error: `monthly_revenue_target can be at most ${PLAYBOOK_LIMITS.targetMax}.` })
+      .multipleOf(0.01, { error: "monthly_revenue_target can have at most two decimal places." })
+      .optional()
+      .describe("The company's monthly revenue target, in its currency. 0 or more, at most two decimal places."),
     product_terms: z
       .string()
-      .max(PLAYBOOK_LIMITS.termsChars)
-      .refine((s) => noControl(s.replace(/[\n\t]/g, "")), { error: "product_terms can't contain control characters." })
+      .trim()
+      .max(PLAYBOOK_LIMITS.termsChars, { error: `product_terms is at most ${PLAYBOOK_LIMITS.termsChars} characters.` })
+      .refine((s) => noControl(s.replace(/[\n\t]/g, "")) && isVisibleMultilineText(s), { error: "product_terms can't contain control or invisible characters." })
       .optional()
       .describe(`The company's product terms, plain text, up to ${PLAYBOOK_LIMITS.termsChars} characters. An empty string clears them.`),
     signoff_steps: z
-      .array(z.string().min(1).max(PLAYBOOK_LIMITS.stepChars).refine(noControl, { error: "A sign-off step can't contain control characters." }))
-      .max(PLAYBOOK_LIMITS.steps)
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1, { error: "A sign-off step can't be empty." })
+          .max(PLAYBOOK_LIMITS.stepChars, { error: `A sign-off step is at most ${PLAYBOOK_LIMITS.stepChars} characters.` })
+          .refine(isVisibleText, { error: "A sign-off step can't contain control or invisible characters." }),
+      )
+      .max(PLAYBOOK_LIMITS.steps, { error: `There can be at most ${PLAYBOOK_LIMITS.steps} sign-off steps.` })
       .optional()
       .describe(`The sign-off steps in order, at most ${PLAYBOOK_LIMITS.steps}, each up to ${PLAYBOOK_LIMITS.stepChars} characters. Replaces the whole list; an empty list clears it.`),
     confirmation_token: confirmationTokenField,

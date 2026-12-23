@@ -61,6 +61,7 @@ export function registerListRecentEvents(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ event, limit }, tenant) => {

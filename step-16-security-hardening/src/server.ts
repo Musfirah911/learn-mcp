@@ -52,10 +52,16 @@ import { registerWidgetResources } from "./widgets/resources";
  * Five are read-only; create_order is the one write.
  */
 export function createServer(): McpServer {
-  const server = new McpServer({
-    name: "learn-mcp-step-16",
-    version: "0.1.0",
-  });
+  const server = new McpServer(
+    {
+      name: "learn-mcp-step-16",
+      version: "0.1.0",
+    },
+    // The SDK counts every array element and object member in a tools/call's arguments and refuses more than
+    // this before the arguments are validated, so a payload of thousands of tiny keys costs almost nothing.
+    // The largest real call, create_order with 20 items, has about 70.
+    { maxToolInputElements: 200 },
+  );
 
   // The ui:// widgets that tools point to (MCP Apps).
   registerWidgetResources(server);

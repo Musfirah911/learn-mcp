@@ -59,11 +59,13 @@ function OrderForm() {
       const order = result.structuredContent as CreatedOrder | undefined;
       if (!order) return setError(textOf(result) || "The order was not created.");
       setCreated(order);
-      // Tell the conversation in one line, so the model knows the order exists.
+      // Tell the conversation in one line, so the model knows the order exists. This is sent as the USER's own
+      // message, so it holds only what the server made (the order number and the total), never the customer's name:
+      // a name was typed by someone outside Stockroom, and in a user message it would read as the user's words.
       try {
         await app.sendMessage({
           role: "user",
-          content: [{ type: "text", text: `I created order ${order.order_no} for ${order.customer}, total ${order.total.toFixed(2)} USD.` }],
+          content: [{ type: "text", text: `I created order ${order.order_no}, total ${order.total.toFixed(2)} USD.` }],
         });
       } catch {
         /* The order is saved either way; the host just didn't take the message. */

@@ -1,6 +1,26 @@
 import { DurableObject } from "cloudflare:workers";
+import * as z from "zod";
 import type { StoredEvent } from "../events/schema";
 import { type AttemptOutcome, EventState, type Owner, type SubscriptionInput } from "./event-state";
+
+/** The longest a stream may ask to be replayed from: what events/poll keeps (a week). */
+const MAX_REPLAY_MS = 7 * 24 * 60 * 60_000;
+
+/** What src/events/stream.ts sends when it opens a live connection (the `open` query parameter). */
+const OpenStream = z.object({
+  owner: z.object({ orgId: z.string().min(1).max(128), userId: z.string().min(1).max(128) }),
+  want: z.object({
+    name: z.string().max(100),
+    args: z.record(z.string(), z.unknown()),
+    cursor: z.string().max(100).nullable(),
+    maxAgeMs: z
+      .number()
+      .int()
+      .min(0)
+      .nullable()
+      .transform((ms) => (ms === null ? null : Math.min(ms, MAX_REPLAY_MS))),
+  }),
+});
 
 /** Same limits as create_order, so a draft that fits here always fits there. */
 export const MAX_DRAFT_ITEMS = 20;
@@ -345,7 +365,15 @@ export class UserState extends DurableObject<Env> {
    * from our own Worker, which checked the caller and the arguments.
    */
   override async fetch(request: Request): Promise<Response> {
-    const { owner, want } = JSON.parse(new URL(request.url).searchParams.get("open") ?? "{}");
+    // Only our own Worker calls this, but what it sends includes the app's own filter and cursor, so it is
+    // checked here too instead of trusted: a bad value is a 400, never an exception inside the object.
+    let opened: z.infer<typeof OpenStream>;
+    try {
+      opened = OpenStream.parse(JSON.parse(new URL(request.url).searchParams.get("open") ?? "{}"));
+    } catch {
+      return new Response(null, { status: 400 });
+    }
+    const { owner, want } = opened;
     const socket = this.events.openStream(owner, want);
     if (!socket) return new Response(null, { status: 429 });
     await this.scheduleAlarm();

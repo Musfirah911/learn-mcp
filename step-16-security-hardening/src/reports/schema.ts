@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { TenantEnvelopeSchema } from "../tenant/keys";
+import { quoteValue } from "../tools/untrusted";
 
 /**
  * The shapes shared by the three ends of a sales report: the tool that starts
@@ -227,7 +228,7 @@ const usd = (n: number) => n.toFixed(2);
 /** The finished report as a few short lines, for get_report_status and a completed task's result. */
 export function summaryLines(s: ReportSummary): string[] {
   const top = (label: string, rows: ReportSummary["top_products"]) =>
-    rows.length === 0 ? [] : [`${label}: ${rows.slice(0, 3).map((r) => `${r.name} (${usd(r.revenue)})`).join(", ")}`];
+    rows.length === 0 ? [] : [`${label}: ${rows.slice(0, 3).map((r) => `${quoteValue(r.name)} (${usd(r.revenue)})`).join(", ")}`];
   return [
     `${yearsLabel(s.year, s.end_year)}: ${s.totals.orders} orders, ${s.totals.units} units, ${usd(s.totals.revenue)} USD.`,
     ...top("Top products", s.top_products),

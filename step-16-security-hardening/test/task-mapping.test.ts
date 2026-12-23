@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHECK_ANSWER_STEP, CONFIRM_STEP, STOPPED_UNEXPECTEDLY } from "../src/reports/schema";
 import type { ReportView } from "../src/reports/store";
+import { UNTRUSTED_FIELD, UNTRUSTED_NOTICE } from "../src/tools/untrusted";
 import {
   CANCELLED,
   POLL_WHILE_ASKING_MS,
@@ -71,8 +72,11 @@ describe("a finished run", () => {
       year: 2025,
       published_at: "2026-12-15T11:00:00Z",
       summary,
+      // The names in the summary were typed by outsiders: the result says so (SECURITY.md R3).
+      [UNTRUSTED_FIELD]: UNTRUSTED_NOTICE,
     });
     expect(state.result.content[0]).toMatchObject({ type: "text" });
+    expect(state.result.content.at(-1)).toEqual({ type: "text", text: UNTRUSTED_NOTICE });
   });
 
   it("is cancelled, never refused, when the row was stored as refused (how a cancel is recorded)", () => {

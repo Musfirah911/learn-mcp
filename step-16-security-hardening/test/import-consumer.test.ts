@@ -145,7 +145,7 @@ describe("the import consumer writes orders", () => {
     const reason = (rowNo: number) => after.rows.find((r) => r.row_no === rowNo)!.reason;
     expect(reason(1)).toBeNull();
     expect(reason(3)).toMatch(/No product named "No Such Product" was found/);
-    expect(reason(4)).toMatch(/row 3 of the same order \(IMP-H-002\) failed/);
+    expect(reason(4)).toMatch(/row 3 of the same order \("IMP-H-002"\) failed/);
     expect(reason(5)).toBe("order_date must be a date written YYYY-MM-DD.");
     expect(reason(6)).toMatch(/No customer with the email "nobody@nowhere.example"/);
     expect(reason(7)).toMatch(/quantity must be 1 to 10000/);

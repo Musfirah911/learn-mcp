@@ -74,10 +74,11 @@ export type OrderFilters = {
  * because that is what the check demands.
  */
 const cursorSchema = z.strictObject({
-  d: z.iso.date(),
-  id: z.string().regex(/^\d{1,19}$/),
-  o: z.string().min(1),
-  u: z.string().min(1),
+  d: z.iso.date().refine((day) => day >= "2000-01-01" && day <= "2100-12-31"),
+  // 18 digits always fit a Postgres bigint; 19 could overflow it and fail in the database.
+  id: z.string().regex(/^\d{1,18}$/),
+  o: z.string().min(1).max(128),
+  u: z.string().min(1).max(128),
 });
 
 /** Where a page ended. */

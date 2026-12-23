@@ -3,6 +3,7 @@ import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { errorCode } from "../db/client";
 import { adminOnlyError, toolError } from "./errors";
+import { quoteValue } from "./untrusted";
 
 /** A company's member list can be long; one page is plenty for a chat. */
 const MAX_MEMBERS = 100;
@@ -34,6 +35,7 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "admin",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -78,7 +80,7 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
         joinedAt: new Date(row.joinedAt).toISOString(),
       }));
 
-      const lines = members.map((m) => `- ${m.name} <${m.email}>, ${m.role}`);
+      const lines = members.map((m) => `- ${quoteValue(m.name)} <${m.email}>, ${m.role}`);
       const text = [
         `Your company has ${members.length}${truncated ? "+" : ""} member${members.length === 1 ? "" : "s"}:`,
         ...lines,

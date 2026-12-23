@@ -46,6 +46,13 @@ export function placementKey(orgId: string): string {
  * company, for company-wide quotas.
  */
 export function tenantObjectName(ctx: Pick<TenantContext, "orgId" | "userId">, scope: "user" | "company" = "user"): string {
+  // Same rule as tenantKey: a part holding ":" could make one company's object name read like another's
+  // (the company object "org:x" next to the user object "org:x:user:y"). IDs from a verified token or from D1 never do.
+  for (const part of scope === "user" ? [ctx.orgId, ctx.userId] : [ctx.orgId]) {
+    if (part.length === 0 || part.length > MAX_PART || part.includes(":")) {
+      throw new Error(`A tenantObjectName part must be 1 to ${MAX_PART} characters with no ":".`);
+    }
+  }
   return scope === "user" ? `org:${ctx.orgId}:user:${ctx.userId}` : `org:${ctx.orgId}`;
 }
 
@@ -57,8 +64,9 @@ export function tenantObjectName(ctx: Pick<TenantContext, "orgId" | "userId">, s
  * removed since the work started.
  */
 export const TenantEnvelopeSchema = z.strictObject({
-  orgId: z.string().min(1),
-  userId: z.string().min(1),
+  // The same bound as a key part (MAX_PART), so an ID that can't be a key can't be in an envelope.
+  orgId: z.string().min(1).max(MAX_PART),
+  userId: z.string().min(1).max(MAX_PART),
   requestId: z.uuid(),
 });
 

@@ -6,6 +6,7 @@ import { MAX_EXAMPLES, anomalyKinds, findAnomalies, flatRowCount } from "../sale
 import { COMPARABLE_QUESTIONS, QUESTIONS, type Row, runQuestion } from "../sales/questions";
 import { toolError, withStorage } from "./errors";
 import { rowSchema, yearSchema } from "./sales-inputs";
+import { quoteValue } from "./untrusted";
 
 /** Both designs return every row up to this cap, so the whole answer is compared. */
 const MAX_ROWS = 60;
@@ -66,6 +67,7 @@ export function registerCompareDesigns(server: McpServer, env: Env): void {
       inputSchema,
       outputSchema,
       access: "read",
+      untrustedText: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -150,8 +152,13 @@ export function diffRows(columns: string[], key: string[], normalized: Row[], fl
 }
 
 function describeDifference(d: Difference): string {
-  if (d.flat === null) return `- ${d.key}: only in the normalized tables.`;
-  if (d.normalized === null) return `- ${d.key}: only in the flat spreadsheet.`;
+  if (d.flat === null) return `- ${quoteValue(d.key)}: only in the normalized tables.`;
+  if (d.normalized === null) return `- ${quoteValue(d.key)}: only in the flat spreadsheet.`;
   const { normalized, flat } = d;
-  return `- ${d.key}: ${d.changed.map((c) => `${c} ${normalized[c]} (normalized) vs ${flat[c]} (flat)`).join(", ")}.`;
+  return `- ${quoteValue(d.key)}: ${d.changed.map((c) => `${c} ${cellValue(normalized[c])} (normalized) vs ${cellValue(flat[c])} (flat)`).join(", ")}.`;
+}
+
+/** A cell's value for the text: a name or label a person typed is quoted, a figure is not. */
+function cellValue(value: unknown): string {
+  return typeof value === "string" && !/^-?\d+(\.\d+)?$/.test(value) ? quoteValue(value) : String(value);
 }
