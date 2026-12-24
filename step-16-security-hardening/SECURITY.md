@@ -163,7 +163,7 @@ The ranking weighs how likely an attack is against how much harm it does. Every 
   - **A tool that throws.** `registerTenantTool` now catches anything a handler throws and answers with `unexpectedError` (`src/tools/errors.ts`): "Something unexpected went wrong, so this may not have finished. Please check whether it went through before you try again, and tell Stockroom support if it keeps happening." Only the tool name and the error's code or name are logged, never its message. A `ProtocolError` is rethrown as it is, because its message is ours. The reply can't say nothing was saved, because the failure may have come after a write.
   - **Better Auth.** `src/index.ts` answers a thrown error, or any 5xx, from Better Auth with one plain 500 ("Something went wrong on our side. Nothing was changed. Please try again in a moment.") and logs only the status and a code. Its normal answers (a wrong password, an expired link) are passed on unchanged.
   - **Tests:** `test/security-secrets.test.ts` registers a tool that throws an error holding a token, a connection string, an email address and a canary, and checks the reply, the log line (`{ tool, event, code }`) and the scan of everything returned.
-  - **Not covered:** resource, prompt and skill handlers, and `tasks/*`, that throw outside `registerTenantTool` still have the SDK's raw message passed on. I did not audit each of them for a throw that reaches the SDK; a handler of these kinds should catch its own errors and answer in plain words, as the tools now do.
+  - **Handlers outside `registerTenantTool` (instruction 7).** The `tasks/*` methods share one wrapper (`logged` in `src/tasks/handlers.ts`) and the skill handlers one (`plainly` in `src/skills/source.ts`): each passes its own `ProtocolError` on and replaces anything else with a plain sentence, logging only a code. `events/*` already did this (`handled`). The `ui://` resources return fixed files and the server has no prompts, so neither has anything to throw. The same test file proves it.
 ### R9. Cost abuse on read paths
 
 - **Where:** the rate limit applies only when `readOnlyHint === false` (`src/tenant/tool.ts`). The Workers AI tools (`search_sales_policy`, `find_products`), `answer_business_question`, `events/poll`, open sign-up and DCR have no limit.
@@ -176,7 +176,7 @@ The ranking weighs how likely an attack is against how much harm it does. Every 
 
 - **Built (instruction 6):**
   - **Read limit.** Every read-only tool, and `events/poll`, counts against a per-user limit of 120 a minute (`READ_RATE_LIMIT` in `cloudflare.config.ts`), kept apart from the write limit so a burst of reads never blocks a write. A tool marked `heavy` counts as 4 (`HEAVY_READ_WEIGHT`, so 30 a minute): `find_products` and `search_sales_policy` (Workers AI on every call) and `answer_business_question` (a whole-company aggregate). It is checked before the handler runs, so a refused call does nothing, and it is logged as outcome `limited`. The count is in the person's own `UserState` (`checkWindow`, bucket `read`), a rolling window, exact however many copies of the Worker answer.
-  - **Registration cap.** `src/auth/abuse.ts`, called from `src/index.ts` before Better Auth: 200 per rolling hour for the whole server (`REGISTRATION_CAP_PER_HOUR`), counted in the existing `UserState` class under the fixed name `server:limits` (`serverLimits()` in `src/state/stub.ts`). Its name can't collide with a person's object (those start with `org:`), and it needs no new class, binding or migration, so no Cloudflare resource was added. Over the cap it answers 429 with `Retry-After` and a plain sentence, and nothing reaches Better Auth, so no client is registered. CIMD connections never register, so they are unaffected. **Check before changing the number:** the 200 is a guess about real use, and whether Claude and ChatGPT register from shared addresses has not been checked against a live registration.
+  - **Registration cap.** `src/auth/abuse.ts`, called from `src/index.ts` before Better Auth: 200 per rolling hour for the whole server (`REGISTRATION_CAP_PER_HOUR`), counted in the existing `UserState` class under the fixed name `server:limits` (`serverLimits()` in `src/state/stub.ts`). Its name can't collide with a person's object (those start with `org:`), and it needs no new class, binding or migration, so no Cloudflare resource was added. Over the cap it answers 429 with `Retry-After` and a plain sentence, and nothing reaches Better Auth, so no client is registered. CIMD connections never register, so they are unaffected. **200 is a starting value, not a measured one.** After the first live registration from Claude and ChatGPT, check how often each registers (and from shared addresses or not), then keep or change the number and note the result here. That check has not been done yet.
   - **Sign-up cap.** The same file: 20 per rolling hour per address (`SIGNUP_CAP_PER_HOUR`). Sign-ups come from people's own browsers, so an address is a fair unit here (unlike registration). Only a SHA-256 hash of the address is stored, and an IPv6 address counts by its /64. Without Cloudflare's `CF-Connecting-IP` header (local runs, tests) there is nothing to count and the request goes on. A school or office network behind one address shares the 20.
   - **If the counter breaks,** the request goes on and a code is logged (`abuse_limit_unavailable`): a broken limiter must not lock everyone out of signing in. This is a cost limit, not a security gate like R1.
   - **Not covered:** `events/stream` (it has its own limit on open connections), `tasks/get` polling, and sign-in attempts (password guessing). A Cloudflare rate-limiting rule in front of `/api/auth/sign-in/*` and `/api/auth/sign-up/*` would cover the last one and is stronger than anything in the Worker; it is a dashboard setting, so it is not done here.
@@ -296,22 +296,22 @@ The fixes will use these messages, written for someone with no technical backgro
 
 ## 9. Fix and test tracker
 
-Instruction 7 fills this in.
+"Fixed" means the fix is in the code and a test file covers it; the full suite's result is what proves it.
 
 | Risk | Fix | Test file | Status |
 | --- | --- | --- | --- |
-| R1 | | | Open |
-| R2 | | | Open |
-| R3 | | | Open |
-| R4 | | | Open |
-| R5 | | | Open |
-| R6 | | | Open |
-| R7 | | | Open |
-| R8 | | | Open |
-| R9 | | | Open |
-| R10 | | | Open |
-| R11 | | | Open |
-| R12 | Accepted | `test/events-webhook.test.ts` | Accepted |
-| R13 | | | Open |
-| R14 | | | Open |
-| R15 | | | Open |
+| R1 Unconfirmed destructive tools | Sealed, single-use confirmation (form, or two-call fallback) | `test/confirm.test.ts` | Fixed (fallback residual, section 8) |
+| R2 Cross-tenant access | Row-level security, strict inputs, tenant-built keys and object names | `test/security-tenancy.test.ts`, `test/playbook.test.ts` | Fixed |
+| R3 Prompt injection | Untrusted-text notice and quoted values; R1 behind it | `test/security-injection.test.ts` | Fixed (residual, section 8) |
+| R4 Consent phishing | Consent page names the app and redirect host; DCR capped (R9) | `test/security-auth.test.ts`, `test/security-caps.test.ts` | Fixed; DCR stays on |
+| R5 No scopes | A scope per tool group, plus the role check | `test/security-auth.test.ts` | Fixed |
+| R6 Token audience, raw token | Issuer, audience and expiry checked; token kept from handlers | `test/security-auth.test.ts` | Fixed |
+| R7 Oversized or malformed input | Bounded schemas and request body | `test/security-input.test.ts` | Fixed |
+| R8 Secrets in logs, errors, results | Plain errors from tools, tasks, skills, events and Better Auth; codes-only logs | `test/security-secrets.test.ts` | Fixed |
+| R9 Cost abuse | Read limit; registration and sign-up caps | `test/security-limits.test.ts`, `test/security-caps.test.ts` | Fixed; 200/hour still to check live; sign-in attempts not limited |
+| R10 Organization endpoints | Unused paths in `disabledPaths` | `test/security-auth.test.ts`, `test/sso.test.ts` | Fixed |
+| R11 Stale authority | Role re-read before each action; service identities | `test/security-authority.test.ts` | Fixed (gaps noted under R11) |
+| R12 Webhook DNS rebinding | Accepted | `test/events-webhook.test.ts` | Accepted |
+| R13 No rotation plan | Rotation runbook under R13 | None: a document, not code | Written, not rehearsed |
+| R14 Console-only audit | One audit line per call and per refusal | `test/security-audit.test.ts`, `test/security-caps.test.ts` | Fixed; retention is Workers Logs only |
+| R15 Widgets | No injected text in chat; widget calls go through R1 | `test/security-injection.test.ts`, `test/confirm.test.ts` | Fixed |

@@ -194,7 +194,7 @@ describe("another company", () => {
     expect(theirs.content[0]!.text).toBe(broken.content[0]!.text);
 
     const own = (await list({}, stranger)).structuredContent!;
-    expect(own).toEqual({ orders: [], nextCursor: null, matching: { orders: 0, revenue: 0 } });
+    expect(own).toEqual({ orders: [], nextCursor: null, matching: { orders: 0, revenue: 0 }, untrusted_text_notice: expect.any(String) });
 
     for (const group_by of ["month", "product", "customer"]) {
       const summary = (await summarize({ group_by }, stranger)).structuredContent!;

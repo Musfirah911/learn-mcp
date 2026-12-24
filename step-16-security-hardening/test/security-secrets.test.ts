@@ -7,6 +7,8 @@ import { type EventMessage, handleEventMessage } from "../src/events/consumer";
 import { type QueueMessage, handleImportBatch } from "../src/imports/consumer";
 import { IMPORT_QUEUE, type ImportMessage } from "../src/imports/schema";
 import { TASKS_EXTENSION } from "../src/reports/tasks";
+import { SKILLS_FAILED, skillSource } from "../src/skills/source";
+import { TASK_FAILED, logged as loggedTask } from "../src/tasks/handlers";
 import { TenantContextSchema } from "../src/tenant/context";
 import { registerTenantTool } from "../src/tenant/tool";
 import { storageError } from "../src/tools/errors";
@@ -23,7 +25,8 @@ import { type SignedInUser, signInWithOAuth } from "./oauth";
 // that was logged or returned for the secrets this run really uses.
 // A tool that throws something unexpected is caught by registerTenantTool, which answers in plain words and logs
 // only a code (SECURITY.md R8, instruction 6); that is driven here too, through a stand-in server.
-// Not covered: resource, prompt and skill handlers, and tasks/*, that throw outside registerTenantTool.
+// The skill and tasks/* handlers have their own catch, driven here too. The ui:// resources return fixed files
+// and there are no prompts, so neither has anything to throw.
 
 vi.setConfig({ testTimeout: 240_000 });
 
@@ -315,6 +318,45 @@ describe("drive every path where a secret could slip out", () => {
         throw deliberate;
       })({}, ctx),
     ).rejects.toBe(deliberate);
+  });
+
+  it("a skill or task handler that throws answers in plain words and logs only a code", async () => {
+    const tenant = TenantContextSchema.parse({ orgId, userId: admin.userId, role: "admin", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() });
+    const poison = () =>
+      Object.assign(new Error(`connection to ${inject("connectorDatabaseUrl")} failed for Bearer ${admin.accessToken}; ${CANARY}`), { code: "08006" });
+    const thrownBy = (run: () => unknown) =>
+      Promise.resolve()
+        .then(run)
+        .then(
+          () => undefined,
+          (error: unknown) => error as ProtocolError,
+        );
+
+    // Skills: the playbook can't be read, from the cache or anything behind it.
+    vi.spyOn(testEnv.SETTINGS_CACHE, "get").mockImplementation(() => {
+      throw poison();
+    });
+    type SkillCtx = Parameters<typeof skillSource.list>[1];
+    const ctx = { http: { authInfo: { extra: tenant } } } as unknown as SkillCtx;
+    const playbookUri = "skill://stockroom/company-playbook/SKILL.md";
+    for (const run of [() => skillSource.list({}, ctx), () => skillSource.get!(playbookUri, ctx), () => skillSource.read!(playbookUri, ctx)]) {
+      const error = await thrownBy(run);
+      expect(error).toBeInstanceOf(ProtocolError);
+      expect(error!.message).toBe(SKILLS_FAILED);
+      returned.push({ from: "a skill handler that throws", text: error!.message });
+    }
+
+    // Tasks: every tasks/* method runs inside this one wrapper.
+    for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
+      const error = await thrownBy(() =>
+        loggedTask(method, tenant, async () => {
+          throw poison();
+        }),
+      );
+      expect(error, method).toBeInstanceOf(ProtocolError);
+      expect(error!.message, method).toBe(TASK_FAILED);
+      returned.push({ from: method, text: error!.message });
+    }
   });
 
   it("a storage failure whose own message holds a secret reaches neither the log nor the model", () => {

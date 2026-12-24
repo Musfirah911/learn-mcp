@@ -79,6 +79,7 @@ describe("create_order saves an order", () => {
         { product: "Tape Measure 5 m", quantity: 3, unit_price: 6.9, line_total: 20.7 },
       ],
       total: 208.7,
+      untrusted_text_notice: expect.any(String),
     });
     expect(result.content[0]!.text).toMatch(/^Created SO-2025-0306 for "Al-Noor Traders" on 2025-12-31, total 208\.70 USD/);
 
@@ -183,7 +184,7 @@ describe("create_order refuses bad input with an error the model can act on", ()
       [{ customer: AL_NOOR, items: [{ ...drill, unit_price: 0.01 }] }, /unit_price/],
       [{ customer: AL_NOOR, items: [drill], org_id: "someone-else" }, /org_id/],
       [{ customer: AL_NOOR, items: [drill], order_date: "31/12/2025" }, /YYYY-MM-DD/],
-      [{ customer: AL_NOOR, items: [drill], order_date: "2999-01-01" }, /in the future/],
+      [{ customer: AL_NOOR, items: [drill], order_date: "2999-01-01" }, /must be between 2000-01-01 and 2100-12-31/],
       [{ customer: AL_NOOR, items: [drill, { product: "cordless drill 18v", quantity: 2 }] }, /more than once/],
     ];
     for (const [args, message] of cases) {

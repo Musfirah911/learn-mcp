@@ -146,8 +146,12 @@ describe("submit_draft releases the draft only when nothing was saved", () => {
 
   it("puts the draft back to editable after Postgres rejects the order", async () => {
     const before = await orderCount();
-    // A NUL byte passes the tool's checks but Postgres refuses it in text (22021), after the transaction began.
-    await add(user, { customer: AL_NOOR, product: "Bad\u0000Product", quantity: 1 });
+    // Postgres refuses a NUL byte in text (22021), after the transaction began. The tools refuse it too, so it goes
+    // straight into the user's object, as a draft saved before that check would have.
+    const state = userState(
+      TenantContextSchema.parse({ orgId, userId: user.userId, role: "admin", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() }),
+    );
+    await state.addItem({ customer: AL_NOOR, product: "Bad\u0000Product", quantity: 1 });
     const first = await submit(user);
     expect(errorText(first)).toMatch(/Nothing was saved/);
     expect(await orderCount()).toBe(before);

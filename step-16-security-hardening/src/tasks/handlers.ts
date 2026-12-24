@@ -155,6 +155,8 @@ async function stillMember(env: Env, tenant: TenantContext): Promise<boolean> {
   }
 }
 
+export const TASK_FAILED =
+  "Something unexpected went wrong with the report request, so it may not have finished. Please check how the report is going before you try again.";
 const CHECK_FAILED =
   "Something went wrong while checking on the report, so we couldn't say how it is going. Please try again in a moment.";
 const ANSWER_FAILED = "Something went wrong while checking on the report, so your answer wasn't passed on. Please answer again in a moment.";
@@ -213,13 +215,19 @@ function readAnswer(report: ReportView, responses: Record<string, unknown> | und
  * duration. Never the task's data or an error's message: logs are shared by
  * every company (book lessons 18.12 and 19.10).
  */
-async function logged<T>(method: string, tenant: { orgId: string; userId: string; requestId: string }, run: () => Promise<T>): Promise<T> {
+export async function logged<T>(method: string, tenant: { orgId: string; userId: string; requestId: string }, run: () => Promise<T>): Promise<T> {
   const started = Date.now();
   let outcome = "error";
   try {
     const result = await run();
     outcome = "ok";
     return result;
+  } catch (error) {
+    // Our own refusals are already in plain words. Anything else would reach the client with its raw message
+    // (SECURITY.md R8), so it is replaced, and only its code is logged.
+    if (error instanceof ProtocolError) throw error;
+    console.error(JSON.stringify({ event: "task_request_failed", method, requestId: tenant.requestId, code: errorCode(error) }));
+    throw new ProtocolError(ProtocolErrorCode.InternalError, TASK_FAILED);
   } finally {
     console.log(
       JSON.stringify({

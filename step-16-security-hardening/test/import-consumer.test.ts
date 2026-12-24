@@ -151,7 +151,7 @@ describe("the import consumer writes orders", () => {
     expect(reason(7)).toMatch(/quantity must be 1 to 10000/);
     expect(reason(8)).toMatch(/unit_price must be a plain number/);
     expect(reason(9)).toMatch(/in the future/);
-    expect(reason(10)).toMatch(/An order numbered SO-2025-0001 already exists/);
+    expect(reason(10)).toMatch(/An order numbered "SO-2025-0001" already exists/);
     expect(after.status).toBe("queued");
   });
 
