@@ -5,7 +5,7 @@ import { errorCode, forTenant } from "../db/client";
 import { MAX_TTL_MS, MIN_TTL_MS, type Profile } from "../state/event-state";
 import { userState } from "../state/stub";
 import { type TenantContext, requireTenant } from "../tenant/context";
-import { rateLimitError } from "../tools/rate-limit";
+import { rateLimitError, readRateLimitError } from "../tools/rate-limit";
 import { EVENT_ERROR_CODES, EVENT_MESSAGES, type EventFailure, eventError } from "./messages";
 import { EVENT_DEFINITIONS, EXTENSION_ID, type EventName, isEventName, parseArguments, toOccurrence } from "./schema";
 import { ORDER_RETENTION_MS, eventsAfter, latestSeq } from "./store";
@@ -64,6 +64,9 @@ export function registerEventHandlers(server: McpServer, env: Env): void {
     const tenant = requireTenant(ctx);
     return handled("events/poll", tenant, EVENT_MESSAGES.cantLoad, async () => {
       const { name, args } = readEventRequest(params);
+      // Each poll reads Neon, so it counts against the same read limit as the read tools (SECURITY.md R9).
+      const limited = await readRateLimitError(env, tenant);
+      if (limited) throw new ProtocolError(EVENT_ERROR_CODES.ResourceExhausted, limited.content[0]?.text ?? "");
       return poll(env, tenant, name, args, params);
     });
   });

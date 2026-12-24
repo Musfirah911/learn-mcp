@@ -1,10 +1,14 @@
+import { type McpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import * as z from "zod";
 import { copyDemoCompany } from "../db/seed";
 import { type EventMessage, handleEventMessage } from "../src/events/consumer";
 import { type QueueMessage, handleImportBatch } from "../src/imports/consumer";
 import { IMPORT_QUEUE, type ImportMessage } from "../src/imports/schema";
 import { TASKS_EXTENSION } from "../src/reports/tasks";
+import { TenantContextSchema } from "../src/tenant/context";
+import { registerTenantTool } from "../src/tenant/tool";
 import { storageError } from "../src/tools/errors";
 import { withOwnerDb } from "./db";
 import { SECRET, fakeInternet } from "./event-helpers";
@@ -17,8 +21,9 @@ import { type SignedInUser, signInWithOAuth } from "./oauth";
 // drives the paths where a secret could slip out (every tool with bad and good input, the guard's refusals, a
 // queue message that can't be read, a storage failure whose message holds a secret) and then scans everything
 // that was logged or returned for the secrets this run really uses.
-// A tool that throws something unexpected has its raw message passed on by the SDK; closing that is the next
-// step's work (SECURITY.md R8, instruction 6), so it isn't tested here.
+// A tool that throws something unexpected is caught by registerTenantTool, which answers in plain words and logs
+// only a code (SECURITY.md R8, instruction 6); that is driven here too, through a stand-in server.
+// Not covered: resource, prompt and skill handlers, and tasks/*, that throw outside registerTenantTool.
 
 vi.setConfig({ testTimeout: 240_000 });
 
@@ -254,6 +259,62 @@ describe("drive every path where a secret could slip out", () => {
 
     await testEnv.AUTH_DB.prepare(`DELETE FROM "member" WHERE "userId" = ?`).bind(removed.userId).run();
     expect(await fetchRaw(`Bearer ${removed.accessToken}`, "removed member")).toBe(403);
+  });
+
+  it("a tool that throws something nobody planned for answers in plain words and logs only a code", async () => {
+    // A tool registered through registerTenantTool, on a stand-in server that hands back the callback the SDK would call.
+    type Callback = (input: Record<string, unknown>, ctx: unknown) => Promise<ToolResult>;
+    const register = (handler: () => Promise<never>): Callback => {
+      // Assigned inside the stand-in server below, so TypeScript can't see it: start from a cast, not a bare declaration.
+      let callback = undefined as Callback | undefined;
+      const server = {
+        registerTool: (_name: string, _config: unknown, cb: Callback) => {
+          callback = cb;
+        },
+      };
+      registerTenantTool(
+        server as unknown as McpServer,
+        "boom",
+        {
+          title: "Boom",
+          description: "Throws, to prove what the model is told.",
+          inputSchema: z.strictObject({}),
+          outputSchema: z.strictObject({}),
+          access: "read",
+          annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        },
+        handler,
+      );
+      return callback!;
+    };
+    const tenant = TenantContextSchema.parse({ orgId, userId: admin.userId, role: "admin", tier: "shared", dbBinding: null, requestId: crypto.randomUUID() });
+    const ctx = { http: { authInfo: { extra: tenant } } };
+
+    const poison = new Error(
+      `connection to ${inject("connectorDatabaseUrl")} failed for Bearer ${admin.accessToken}; Key (email)=(secrets-admin@example.com) already exists; ${CANARY}`,
+    );
+    Object.assign(poison, { code: "08006" });
+    const result = await register(async () => {
+      throw poison;
+    })({}, ctx);
+    returned.push({ from: "a tool that throws", text: JSON.stringify(result) });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toMatch(/^Something unexpected went wrong, so this may not have finished\. Please check whether it went through/);
+    expect(result.content[0]?.text).not.toContain(CANARY);
+    // The log has the code and the tool, and nothing the message said.
+    const line = logged.find((l) => l.includes('"event":"tool_exception"'));
+    expect(JSON.parse(line!)).toEqual({ tool: "boom", event: "tool_exception", code: "08006" });
+    // The one audit line for the call says it ended in an exception.
+    expect(logged.some((l) => l.includes('"event":"tool_call"') && l.includes('"tool":"boom"') && l.includes('"outcome":"exception"'))).toBe(true);
+
+    // A ProtocolError is thrown on purpose, with a message written for people: it goes on as it is.
+    const deliberate = new ProtocolError(ProtocolErrorCode.InternalError, "A message written for people.");
+    await expect(
+      register(async () => {
+        throw deliberate;
+      })({}, ctx),
+    ).rejects.toBe(deliberate);
   });
 
   it("a storage failure whose own message holds a secret reaches neither the log nor the model", () => {

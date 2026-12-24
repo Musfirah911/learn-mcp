@@ -60,6 +60,8 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
       outputSchema,
       access: "read",
       untrustedText: true,
+      // Runs a whole-company aggregate on Neon, so it counts as several reads (SECURITY.md R9).
+      heavy: true,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

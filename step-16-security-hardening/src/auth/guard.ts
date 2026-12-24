@@ -1,8 +1,9 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
+import { auditRefusal, userActor } from "../audit";
 import { runAsTenant } from "../tenant/context";
 import { type ResolveEnv, type TenantRefusal, resolveTenant } from "../tenant/resolve";
-import { type AuthEnv, createAuth, mcpResource } from "./auth";
+import { type AuthEnv, ORG_CLAIM, createAuth, mcpResource } from "./auth";
 import { RESOURCE_SCOPES } from "./scopes";
 
 type GuardEnv = AuthEnv & ResolveEnv & { SETTINGS_CACHE: KVNamespace };
@@ -52,7 +53,19 @@ export async function guardMcp(
     auth,
     async (req, claims) => {
       const tenant = await resolveTenant(env, claims, cachedPlacement ? env.SETTINGS_CACHE : undefined);
-      if ("refused" in tenant) return forbidden(REFUSALS[tenant.refused]);
+      if ("refused" in tenant) {
+        // The token is valid, so who it is for is known: one audit line, with the person and company from the
+        // verified claims and a fixed reason (SECURITY.md R14).
+        const who = claims.sub;
+        const company = claims[ORG_CLAIM];
+        auditRefusal({
+          status: 403,
+          reason: tenant.refused,
+          ...(typeof who === "string" ? { actor: userActor(who) } : {}),
+          ...(typeof company === "string" ? { orgId: company } : {}),
+        });
+        return forbidden(REFUSALS[tenant.refused]);
+      }
 
       const authInfo: AuthInfo = {
         // Required by the type, but never filled in: see the note above.
@@ -112,6 +125,10 @@ function plainUnauthorized(response: Response, request: Request, expected: { iss
   const reason = /error_description="([^"]*)"/.exec(challenge)?.[1] ?? "";
   const forAnotherService = reason !== "token expired" && isForAnotherService(request, expected);
   const message = forAnotherService ? WRONG_SERVICE_MESSAGE : EXPIRED_MESSAGE;
+
+  // One audit line for the refusal (SECURITY.md R14). Nobody is named: the token was not accepted, so nothing in
+  // it can be trusted, and it is never written down.
+  auditRefusal({ status: 401, reason: forAnotherService ? "wrong_service" : request.headers.has("Authorization") ? "expired" : "no_token" });
 
   const headers = new Headers(response.headers);
   // A request with no token has no error_description to replace, and shouldn't get one (RFC 6750).

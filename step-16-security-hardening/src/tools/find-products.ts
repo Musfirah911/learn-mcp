@@ -46,6 +46,8 @@ export function registerFindProducts(server: McpServer, env: Env): void {
       outputSchema,
       access: "read",
       untrustedText: true,
+      // Embeds the request with Workers AI on every call, so it counts as several reads (SECURITY.md R9).
+      heavy: true,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ query, limit }, tenant) => {

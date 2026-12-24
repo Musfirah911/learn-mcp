@@ -96,6 +96,9 @@ export class UserState extends DurableObject<Env> {
         );
         -- One row per write call in the last minute: a rolling window, so the limit is exact.
         CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
+        -- One row per counted call in a named window (checkWindow): the read limit, and the server-wide caps.
+        CREATE TABLE IF NOT EXISTS window_calls (bucket TEXT NOT NULL, expires_at INTEGER NOT NULL, weight INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS window_calls_bucket ON window_calls (bucket, expires_at);
         -- One row per confirmation already used (src/confirm/gate.ts): a sealed confirmation works once.
         CREATE TABLE IF NOT EXISTS used_confirmations (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
         -- One row per submitted draft: the retry guard that replaces a Neon column.
@@ -144,6 +147,42 @@ export class UserState extends DurableObject<Env> {
         return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(((recent.oldest ?? now) + RATE_WINDOW_MS - now) / 1000)) };
       }
       sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
+      return { ok: true };
+    });
+  }
+
+  /**
+   * A rolling-window counter for a named bucket: at most `limit` in any `windowMs`. A call counts as `weight`
+   * (a costly call counts as more than one). A refused call isn't counted, so waiting out retryAfterSeconds
+   * always works. One step, so two simultaneous calls can't both take the last slot.
+   *
+   * It serves two jobs: a person's read limit (bucket "read" in their own object), and the limits that belong
+   * to no person, in the one object named server:limits (src/state/stub.ts), such as the registration cap.
+   * `now` is a parameter only so a test can move the clock. Rows older than their window are removed on every
+   * call, so a quiet object keeps at most one window's worth.
+   */
+  checkWindow(bucket: string, limit: number, windowMs: number, weight = 1, now = Date.now()): RateCheck {
+    return this.ctx.storage.transactionSync((): RateCheck => {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DELETE FROM window_calls WHERE expires_at <= ?", now);
+      // A call heavier than the whole limit could never pass, so it counts as the whole limit instead.
+      const cost = Math.min(Math.max(1, weight), Math.max(1, limit));
+      const used = sql.exec<{ n: number }>("SELECT coalesce(sum(weight), 0) AS n FROM window_calls WHERE bucket = ?", bucket).one().n;
+      if (used + cost > limit) {
+        // The call fits once enough weight has expired. Walk the rows from the oldest until enough is freed.
+        let stillNeeded = used + cost - limit;
+        let freedAt = now + windowMs;
+        for (const row of sql.exec<{ expires_at: number; weight: number }>(
+          "SELECT expires_at, weight FROM window_calls WHERE bucket = ? ORDER BY expires_at",
+          bucket,
+        )) {
+          stillNeeded -= row.weight;
+          freedAt = row.expires_at;
+          if (stillNeeded <= 0) break;
+        }
+        return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((freedAt - now) / 1000)) };
+      }
+      sql.exec("INSERT INTO window_calls (bucket, expires_at, weight) VALUES (?, ?, ?)", bucket, now + windowMs, cost);
       return { ok: true };
     });
   }

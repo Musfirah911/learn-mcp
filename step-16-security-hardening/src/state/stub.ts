@@ -18,6 +18,15 @@ export function userState(tenant: TenantContext) {
 }
 
 /**
+ * The object for limits that belong to no person (the registration and sign-up caps, src/auth/abuse.ts). It is
+ * the same class under a fixed name, so it needs no new binding or migration. The name can't collide with a
+ * person's object: those all start with "org:" (tenantObjectName), and this one never does.
+ */
+export function serverLimits() {
+  return userStates.getByName("server:limits");
+}
+
+/**
  * The same object, for background work. The pair comes from a tenant envelope,
  * or from a company's own member list in D1, never from tool input.
  */

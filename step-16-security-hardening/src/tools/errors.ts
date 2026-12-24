@@ -53,6 +53,20 @@ export function storageError(tool: string, error: unknown, nextStep: string) {
   return toolError(`Something went wrong while reading or saving your company's data, so this didn't finish. ${nextStep}`);
 }
 
+/**
+ * For anything a tool throws that nobody planned for (SECURITY.md R8). The SDK would turn it into an error
+ * result with the raw message, which can hold a connection string, a row value or a library's internals. So
+ * registerTenantTool catches it and answers with this instead. Only the error's code or name is logged, never
+ * its message, and the reply can't say whether anything was saved, because the failure may have come after a write.
+ */
+export function unexpectedError(tool: string, error: unknown) {
+  console.error(JSON.stringify({ tool, event: "tool_exception", code: errorCode(error) }));
+  return toolError(
+    "Something unexpected went wrong, so this may not have finished. Please check whether it went through before you try again, " +
+      "and tell Stockroom support if it keeps happening.",
+  );
+}
+
 /** Runs a storage call, turning a thrown error into storageError's result. */
 export async function withStorage<T>(
   tool: string,

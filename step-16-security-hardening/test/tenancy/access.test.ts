@@ -123,7 +123,7 @@ describe("a tool argument that names another company or user", () => {
 });
 
 describe("one log line per tool call", () => {
-  it("names the company, user, request, tool, outcome and duration, and nothing from the arguments", async () => {
+  it("names the company, user, request, tool, outcome, time and duration, and nothing from the arguments", async () => {
     const lines: string[] = [];
     vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
       lines.push(args.map(String).join(" "));
@@ -137,6 +137,9 @@ describe("one log line per tool call", () => {
     const entry = JSON.parse(toolLines[0]!) as Record<string, unknown>;
     expect(entry).toEqual({
       event: "tool_call",
+      // The audit fields (SECURITY.md R14): when, and who as user:<id>. test/security-audit.test.ts covers them in full.
+      at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      actor: `user:${caller.userId}`,
       tool: "list_orders",
       orgId: await orgIdOf(caller.userId),
       userId: caller.userId,

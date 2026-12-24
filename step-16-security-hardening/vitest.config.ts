@@ -42,6 +42,11 @@ export default defineConfig(async () => {
             // The real limit is 20 a minute. The suite makes many writes as one user, so it runs
             // with a high one; test/rate-limit.test.ts checks the real behaviour with its own value.
             WRITE_RATE_LIMIT: "1000",
+            // The same for reads, and for the registration and sign-up caps: the suite signs in and calls
+            // far more than any real user. test/security-limits.test.ts checks the real behaviour with its own values.
+            READ_RATE_LIMIT: "1000",
+            REGISTRATION_CAP_PER_HOUR: "100000",
+            SIGNUP_CAP_PER_HOUR: "100000",
           },
         },
       }),

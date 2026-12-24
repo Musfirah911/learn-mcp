@@ -48,6 +48,12 @@ export default defineConfig({
 			// The binding the code uses: env.USER_STATE.getByName(...). The class itself is declared in exports above.
 			USER_STATE: bindings.durableObject({ worker: "learn-mcp-step-16", exportName: "UserState" }),
 			WRITE_RATE_LIMIT: bindings.text("20"),
+			// Read calls (every read-only tool, and events/poll) allowed per user per minute. A tool marked heavy counts as 4.
+			READ_RATE_LIMIT: bindings.text("120"),
+			// Caps on the public doors (src/auth/abuse.ts), per rolling hour. Registration is one cap for the whole server
+			// (Claude and ChatGPT use CIMD when they can, so this only limits the fallback); sign-up is per address.
+			REGISTRATION_CAP_PER_HOUR: bindings.text("200"),
+			SIGNUP_CAP_PER_HOUR: bindings.text("20"),
 			CIMD_ALLOWED_HOSTS: bindings.text("claude.ai,claude.com,chatgpt.com,openai.com"),
 			// No new D1 database (free-plan limit of 10): this is step 13's sign-in database, shared with steps 13 and 15. That is
 			// why BETTER_AUTH_SECRET must be the same value as step 13's, and why this step runs no D1 migrations.
