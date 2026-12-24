@@ -12,7 +12,9 @@ https://learn-mcp-step-16.mirealliora.workers.dev/mcp
 - **Audit log:** one line for each tool call and each refused request, without secrets.
 - **Tests:** security tests cover these, plus cross-company access, secrets in logs, and people removed or demoted mid-job.
 
-Practice: 
+## Practice Question
+
+Practice: 1B, 2C, 3B, 4C, 5D, 6D, 7B, 8A, 9C, 10D, 11D, 12C, 13D, 14D, 15B
 
 ## Reflection
 
