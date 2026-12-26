@@ -1,0 +1,10 @@
+# Step 17 notes
+
+## Deploy (not done yet)
+
+1. Create the dead-letter queue first, then the import queue:
+   - `npx cf queues create --queue-name learn-mcp-step-17-order-imports-dlq`
+   - `npx cf queues create --queue-name learn-mcp-step-17-order-imports`
+2. Deploy, sending the secrets with it: `npm run deploy -- --secrets-file .env.secrets`
+   (`cf workers secrets update` fails before the Worker exists, so don't use it for the first deploy.)
+3. Add a step 17 connector in Claude and ChatGPT.
