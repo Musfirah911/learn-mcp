@@ -173,6 +173,8 @@ describe("a tool call that ran writes one line with who, when and how it went", 
       userId: user.userId,
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       outcome: "ok",
+      result: "ok",
+      errorType: null,
       durationMs: expect.any(Number),
     });
     expect(JSON.stringify(line)).not.toContain(probe);

@@ -145,6 +145,8 @@ describe("one log line per tool call", () => {
       userId: caller.userId,
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       outcome: "ok",
+      result: "ok",
+      errorType: null,
       durationMs: expect.any(Number),
     });
     expect(toolLines[0]).not.toContain(probe);

@@ -225,7 +225,7 @@ describe("queue messages and Workflow input, with and without trace context", ()
   it("the consumer accepts an old-format message and logs no row", async () => {
     const message = { body: oldImport, ack: vi.fn(), retry: vi.fn() };
     // The database can't be reached in the fast set, so the message is retried: it got past the format check.
-    await handleImportBatch({ queue: "learn-mcp-step-17-order-imports", messages: [message] }, testEnv as unknown as ConsumerEnv);
+    await handleImportBatch({ queue: "learn-mcp-step-17-order-imports", messages: [message] }, { ...testEnv, HYPERDRIVE: { connectionString: "postgresql://x:x@unreachable.invalid:5432/none" } } as unknown as ConsumerEnv);
 
     const line = lines.find((l) => l.includes('"event":"import_message"'))!;
     expect(JSON.parse(line)).toMatchObject({ outcome: "retry", orgId: "org_a", requestId: envelope.requestId, rows: 1 });
