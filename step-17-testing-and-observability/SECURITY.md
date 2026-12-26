@@ -293,6 +293,7 @@ The fixes will use these messages, written for someone with no technical backgro
 - One D1 sign-in database shared by every tier and by steps 13, 15 and 16 (TENANCY.md section 5, and R6).
 - KV settings may be up to about a minute stale in another location (TENANCY.md section 5).
 - The webhook DNS-rebinding window (R12).
+- Cloudflare's automatic traces can store a webhook address in my own account, including a secret in its path. A known, accepted risk.
 
 ## 9. Fix and test tracker
 

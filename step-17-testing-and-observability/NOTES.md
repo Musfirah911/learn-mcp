@@ -16,3 +16,14 @@ The MCP library's own replies (input validation errors, unrecognized keys, type 
 ## Evals
 
 I have no Claude API credits, so the automated run (`npm run evals`) is written but has not been run against the API. A complete manual pass of all 30 prompts in Claude and in ChatGPT replaces it (`evals/results-claude.md`, `evals/results-chatgpt.md`). Only the free check, `npm run evals -- --dry-run`, has been run.
+
+## Architecture check: the deliberate driver import
+
+I added `import { Client } from "pg";` as line 1 of `src/tools/describe-schema.ts` and ran `bash scripts/check-architecture.sh`. It printed this and exited 1:
+
+```text
+FAIL [1 database: driver import] src/tools/describe-schema.ts:1:import { Client } from "pg";
+Architecture check FAILED. See ARCHITECTURE.md.
+```
+
+After removing that line the check passed again, and `git diff` of the tool file was empty.
