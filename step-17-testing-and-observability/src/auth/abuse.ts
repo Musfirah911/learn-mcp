@@ -1,5 +1,6 @@
 import { auditRefusal } from "../audit";
 import { serverLimits } from "../state/stub";
+import { safeConsole } from "../observability";
 
 /**
  * Caps on the two public doors that cost money or create things, checked in src/index.ts before the request
@@ -94,7 +95,7 @@ export async function abuseLimit(request: Request, env: AbuseEnv): Promise<Respo
       return tooMany("Too many accounts were created from your network in the last hour, so another can't be made right now. Nothing was created.", check.retryAfterSeconds);
     }
   } catch (error) {
-    console.error(JSON.stringify({ event: "abuse_limit_unavailable", code: error instanceof Error ? error.name : "unknown" }));
+    safeConsole.error(JSON.stringify({ event: "abuse_limit_unavailable", code: error instanceof Error ? error.name : "unknown" }));
   }
   return undefined;
 }

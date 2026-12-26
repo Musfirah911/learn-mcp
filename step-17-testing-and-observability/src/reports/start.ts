@@ -4,6 +4,7 @@ import type { TenantContext } from "../tenant/context";
 import { storageError, toolError } from "../tools/errors";
 import { yearsLabel } from "./schema";
 import { countOrdersInRange, insertReport, rangeHasOrders, stopReport } from "./store";
+import { tagFailure, currentTrace, withSpan, safeConsole } from "../observability";
 
 /**
  * Starting a report run, shared by start_sales_report (step 13) and
@@ -49,19 +50,20 @@ export async function startReport(env: Env, tenant: TenantContext, tool: string,
   // The company and user come from the verified context, through the tenant
   // envelope, never from the tool's input.
   try {
-    await env.SALES_REPORT.create({
-      id: reportId,
-      params: { tenant: tenantEnvelope(tenant), year, ...(endYear === undefined ? {} : { endYear }), ...(confirmed ? { confirmed: true } : {}) },
-    });
+    const params = { tenant: tenantEnvelope(tenant), year, ...(endYear === undefined ? {} : { endYear }), ...(confirmed ? { confirmed: true } : {}) };
+    const trace = currentTrace();
+    await withSpan("workflow.create", { "request.id": tenant.requestId, "report.id": reportId }, () =>
+      env.SALES_REPORT.create({ id: reportId, params: { ...params, ...trace } }),
+    );
   } catch (error) {
     // Mark the run failed so nobody sees it running for ever.
-    console.error(JSON.stringify({ tool, event: "workflow_create_failed", code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ tool, event: "workflow_create_failed", code: errorCode(error) }));
     await forTenant(env, tenant, (db) =>
       stopReport(db, tenant.orgId, reportId, "failed", "The report could not be started. Start it again.", null),
     ).catch(() => {});
     return {
       ok: false,
-      error: toolError("The report couldn't be started because of a problem on our side, so nothing is running. Please try again in a moment."),
+      error: tagFailure(toolError("The report couldn't be started because of a problem on our side, so nothing is running. Please try again in a moment."), "error", "workflow"),
     };
   }
 

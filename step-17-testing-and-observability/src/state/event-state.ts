@@ -2,6 +2,7 @@ import { errorCode } from "../db/client";
 import { MAX_OPEN_STREAMS, MAX_SUBSCRIPTIONS } from "../events/messages";
 import { type StoredEvent, type SweepQueueMessage, eventMatches, toOccurrence } from "../events/schema";
 import type { DeliveryError } from "../events/webhook";
+import { safeConsole } from "../observability";
 
 /**
  * The events half of UserState (step 15): one person's webhook subscriptions,
@@ -441,7 +442,7 @@ export class EventState {
       const tenant = { ...(JSON.parse(owner) as Owner), requestId: crypto.randomUUID() };
       await this.queue.send({ v: 1, kind: "sweep", tenant } satisfies SweepQueueMessage);
     } catch (error) {
-      console.error(JSON.stringify({ event: "event_sweep_failed", code: errorCode(error) }));
+      safeConsole.error(JSON.stringify({ event: "event_sweep_failed", code: errorCode(error) }));
       this.setMeta("sweep_at", now + DAY_MS / 24); // try again in an hour
     }
   }

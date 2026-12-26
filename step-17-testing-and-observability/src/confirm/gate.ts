@@ -13,6 +13,7 @@ import { userState } from "../state/stub";
 import { type TenantContext, requireTenant } from "../tenant/context";
 import { adminOnlyError, toolError } from "../tools/errors";
 import { DECLINED, DETAILS_CHANGED, EXPIRED, MISSING, SOMEONE_ELSE, UNAVAILABLE, wordMismatch } from "./messages";
+import { tagFailure, safeConsole } from "../observability";
 
 /**
  * Server-side confirmation for destructive and irreversible tools (SECURITY.md R1).
@@ -120,7 +121,7 @@ function makeCodec(secret: string | undefined) {
     return createRequestStateCodec<ConfirmState>({ key: secret ?? "", ttlSeconds: CONFIRM_TTL_SECONDS, bind: bindConfirmation });
   } catch {
     // Log that it is misconfigured, never the value or its length.
-    console.error(JSON.stringify({ event: "confirm_unavailable", reason: "REQUEST_STATE_SECRET is missing or shorter than 32 bytes" }));
+    safeConsole.error(JSON.stringify({ event: "confirm_unavailable", reason: "REQUEST_STATE_SECRET is missing or shorter than 32 bytes" }));
     return null;
   }
 }
@@ -168,7 +169,11 @@ export type GateResult =
   | { proceed: true; confirmed: boolean }
   | { proceed: false; result: CallToolResult | InputRequiredResult; outcome: "asked" | "error" };
 
-const refuse = (text: string): GateResult => ({ proceed: false, result: toolError(text), outcome: "error" });
+const refuse = (text: string): GateResult => ({
+  proceed: false,
+  result: tagFailure(toolError(text), text === UNAVAILABLE ? "error" : "refused", text === UNAVAILABLE ? "config" : "confirmation"),
+  outcome: "error",
+});
 
 /** The wire reasons the codec's verify throws, mapped to what the person is told. */
 function whyRefused(error: unknown): string {

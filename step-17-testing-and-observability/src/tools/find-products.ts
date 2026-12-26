@@ -8,6 +8,7 @@ import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 import { quoteValue } from "./untrusted";
 import { text } from "./validation";
+import { tagFailure } from "../observability";
 
 const inputSchema = z.strictObject({
   query: text("query", 200, 3)
@@ -55,7 +56,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
       try {
         embedded = await embed(env, [query]);
       } catch {
-        return toolError("The request couldn't be turned into a search just now. Try again in a moment.");
+        return tagFailure(toolError("The request couldn't be turned into a search just now. Try again in a moment."), "error", "ai");
       }
       const vector = embedded.vectors[0]!;
       const threshold = productThresholdFor(embedded.model);

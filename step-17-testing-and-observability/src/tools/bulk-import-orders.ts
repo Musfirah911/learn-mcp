@@ -8,6 +8,7 @@ import { insertImport, stopImport } from "../imports/store";
 import { tenantEnvelope } from "../tenant/keys";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, storageError, toolError } from "./errors";
+import { tagFailure, currentTrace, withSpan, safeConsole } from "../observability";
 
 const HEADER = CSV_COLUMNS.join(",");
 
@@ -96,15 +97,18 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
       // context, through the tenant envelope, never from the tool's input.
       const messages = buildImportMessages(tenantEnvelope(tenant), importId, parsed.rows);
       try {
-        await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body })));
+        const trace = currentTrace();
+        await withSpan("queue.send", { "request.id": tenant.requestId, "queue.messages": messages.length }, () =>
+          env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body: { ...body, ...trace } }))),
+        );
       } catch (error) {
         // sendBatch stores all of the messages or none. Mark the import
         // failed so get_import_status doesn't show it waiting forever.
-        console.error(JSON.stringify({ tool: "bulk_import_orders", event: "queue_send_failed", name: error instanceof Error ? error.name : "unknown" }));
+        safeConsole.error(JSON.stringify({ tool: "bulk_import_orders", event: "queue_send_failed", name: error instanceof Error ? error.name : "unknown" }));
         await forTenant(env, tenant, (db) =>
           stopImport(db, tenant.orgId, importId, "failed", "The import could not be started. Please start it again."),
         ).catch(() => {});
-        return toolError("The import couldn't be started, so nothing will be imported. Try again in a moment.");
+        return tagFailure(toolError("The import couldn't be started, so nothing will be imported. Try again in a moment."), "error", "queue");
       }
 
       const result = { import_id: importId, total_rows: totalRows, status: "queued" as const };

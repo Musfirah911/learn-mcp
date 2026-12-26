@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { TenantEnvelopeSchema } from "../tenant/keys";
 import { EARLIEST_DATE, isVisibleText } from "../tools/validation";
+import { TraceContextSchema } from "../trace-context";
 
 /**
  * The shapes shared by the two ends of the order-imports queue: the tool that
@@ -47,6 +48,7 @@ export const ImportMessageSchema = z.strictObject({
   /** Who the work is for. The consumer re-checks this person's membership and role. */
   tenant: TenantEnvelopeSchema,
   importId: z.uuid(),
+  trace: TraceContextSchema,
   // Up to MAX_ROWS because an order with more than 50 lines gets a message of its own (csv.ts). The whole
   // file is at most MAX_CSV_BYTES, so a message stays well under the queue's 128 KB limit.
   rows: z

@@ -5,8 +5,14 @@ export default defineConfig({
 		name: "learn-mcp-step-17",
 		compatibilityDate: "2026-12-26",
 		entrypoint: "src/index.ts",
+		// Workers Logs and traces, both on the free plan (OBSERVABILITY.md).
 		observability: {
 			enabled: true,
+			// Sign-in and webhook URLs can carry codes and keys after the "?", so it is cut from logs and traces.
+			redactQueryString: true,
+			// No automatic line per request: it would record URLs and headers. Our own lines say what happened.
+			logs: { enabled: true, invocationLogs: false, headSamplingRate: 1, persist: true },
+			traces: { enabled: true, headSamplingRate: 1, persist: true },
 		},
 		// One UserState Durable Object per signed-in user (src/state/user-state.ts), SQLite-backed.
 		exports: {

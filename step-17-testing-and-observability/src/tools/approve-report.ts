@@ -5,6 +5,7 @@ import { APPROVAL_EVENT, type ApprovalPayload, STATUS_IN_WORDS } from "../report
 import { findReport } from "../reports/store";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
+import { tagFailure, withSpan, safeConsole } from "../observability";
 
 const inputSchema = z.strictObject({
   report_id: z
@@ -74,10 +75,10 @@ export function registerApproveReport(server: McpServer, env: Env): void {
         const payload: ApprovalPayload = { approverId: tenant.userId };
         try {
           const instance = await env.SALES_REPORT.get(report_id);
-          await instance.sendEvent({ type: APPROVAL_EVENT, payload });
+          await withSpan("workflow.send_event", { "request.id": tenant.requestId }, async () => instance.sendEvent({ type: APPROVAL_EVENT, payload }));
         } catch (error) {
-          console.error(JSON.stringify({ tool: "approve_report", event: "send_event_failed", code: errorCode(error) }));
-          return toolError("The approval couldn't be passed on to the report because of a problem on our side, so nothing was approved. Please try again in a moment.");
+          safeConsole.error(JSON.stringify({ tool: "approve_report", event: "send_event_failed", code: errorCode(error) }));
+          return tagFailure(toolError("The approval couldn't be passed on to the report because of a problem on our side, so nothing was approved. Please try again in a moment."), "error", "workflow");
         }
 
         return {

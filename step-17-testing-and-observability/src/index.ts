@@ -9,6 +9,7 @@ import { isStreamRequest, serveEventStream } from "./events/stream";
 import { handleImportBatch } from "./imports/consumer";
 import { MAX_MCP_BODY_BYTES, tooLargeResponse, withinLimit } from "./limits";
 import { createServer } from "./server";
+import { safeConsole } from "./observability";
 
 // A Durable Object class must be exported from the Worker's entry module.
 export { UserState } from "./state/user-state";
@@ -31,7 +32,7 @@ const AUTH_FAILED_MESSAGE = "Something went wrong on our side. Nothing was chang
  */
 async function authResponse(request: Request, env: Env): Promise<Response> {
   const failed = (status: number, code: string): Response => {
-    console.error(JSON.stringify({ event: "auth_error", status, code }));
+    safeConsole.error(JSON.stringify({ event: "auth_error", status, code }));
     return Response.json({ error: "server_error", error_description: AUTH_FAILED_MESSAGE, message: AUTH_FAILED_MESSAGE }, { status: 500 });
   };
   let response: Response;

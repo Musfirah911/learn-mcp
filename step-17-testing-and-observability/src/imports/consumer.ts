@@ -6,6 +6,7 @@ import { serviceIdentity, serviceWork } from "../tenant/service";
 import { importRows } from "./rows";
 import { IMPORT_DLQ, type ImportMessage, ImportMessageSchema } from "./schema";
 import { findImport, finishedRows, lockImport, recordRows, stopImport } from "./store";
+import { originAttributes, withSpan, safeConsole } from "../observability";
 
 /**
  * The consumer of the order-imports queue and of its dead-letter queue.
@@ -66,16 +67,17 @@ export async function handleImportBatch(batch: QueueBatch, env: ConsumerEnv): Pr
       if (!parsed.success) {
         outcome = "invalid_message";
       } else {
-        ({ outcome, counts } = await handle(parsed.data, env));
+        const data = parsed.data;
+        ({ outcome, counts } = await withSpan("queue.import", originAttributes(data.tenant.requestId, data.trace), () => handle(data, env)));
       }
       message.ack();
     } catch (error) {
       // Only the code: an error's message can quote a company's rows.
-      console.error(JSON.stringify({ event: "import_message_error", queue: batch.queue, code: errorCode(error) }));
+      safeConsole.error(JSON.stringify({ event: "import_message_error", queue: batch.queue, code: errorCode(error) }));
       message.retry();
     } finally {
       // One line per message: who and what happened, never the rows.
-      console.log(
+      safeConsole.log(
         JSON.stringify({
           event: "import_message",
           queue: batch.queue,

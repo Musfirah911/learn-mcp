@@ -4,6 +4,7 @@ import * as z from "zod";
 import { errorCode } from "../db/client";
 import { adminOnlyError, toolError } from "./errors";
 import { quoteValue } from "./untrusted";
+import { tagFailure, safeConsole } from "../observability";
 
 /** A company's member list can be long; one page is plenty for a chat. */
 const MAX_MEMBERS = 100;
@@ -67,8 +68,8 @@ export function registerListCompanyMembers(server: McpServer, env: Env): void {
           .all<{ name: string; email: string; role: string; joinedAt: string | number }>());
       } catch (error) {
         // Only the error code: a D1 error message can quote the values it was given.
-        console.error(JSON.stringify({ tool: "list_company_members", event: "db_error", code: errorCode(error) }));
-        return toolError("The member list couldn't be read just now. Try again in a moment.");
+        safeConsole.error(JSON.stringify({ tool: "list_company_members", event: "db_error", code: errorCode(error) }));
+        return tagFailure(toolError("The member list couldn't be read just now. Try again in a moment."), "error", "storage");
       }
 
       const truncated = rows.length > MAX_MEMBERS;

@@ -8,6 +8,7 @@ import { DOCUMENT_NAME, MAX_POLICY_BYTES, PolicyError, splitPolicy } from "../se
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
 import { multilineText } from "./validation";
+import { tagFailure } from "../observability";
 
 // No company field: it comes from the verified token. The text limit here is
 // a backstop at twice the real one (characters can be several bytes, so it can
@@ -86,7 +87,7 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
       try {
         embedded = await embed(env, split.passages.map((p) => p.content));
       } catch {
-        return toolError("The rules couldn't be saved just now, so nothing was changed. Try again in a moment.");
+        return tagFailure(toolError("The rules couldn't be saved just now, so nothing was changed. Try again in a moment."), "error", "storage");
       }
       const passages = split.passages.map((p, i) => ({ ...p, vector: embedded.vectors[i]! }));
 

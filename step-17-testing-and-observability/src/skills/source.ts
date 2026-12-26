@@ -6,6 +6,7 @@ import { errorCode } from "../db/client";
 import { requireTenant } from "../tenant/context";
 import { COMPANY_PLAYBOOK_URI, companyPlaybookEntry } from "./playbook";
 import { MONTHLY_SALES_REVIEW_FILES, MONTHLY_SALES_REVIEW_URI, monthlySalesReview } from "./shared";
+import { safeConsole } from "../observability";
 
 const FILE_PREFIX = "skill://stockroom/monthly-sales-review/";
 const PLAYBOOK_FILE_PREFIX = "skill://stockroom/company-playbook/";
@@ -18,7 +19,7 @@ async function plainly<T>(method: string, run: () => Promise<T>): Promise<T> {
     return await run();
   } catch (error) {
     if (error instanceof ProtocolError) throw error;
-    console.error(JSON.stringify({ event: "skills_request_failed", method, code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ event: "skills_request_failed", method, code: errorCode(error) }));
     throw new ProtocolError(ProtocolErrorCode.InternalError, SKILLS_FAILED);
   }
 }

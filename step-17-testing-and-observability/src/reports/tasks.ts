@@ -15,6 +15,7 @@ import {
 } from "./schema";
 import { withUntrustedNotice } from "../tools/untrusted";
 import { type ReportView, readReport, stopReport } from "./store";
+import { safeConsole } from "../observability";
 
 /**
  * A sales report seen as an MCP task (the Tasks extension, spec 2026-07-28).
@@ -150,7 +151,7 @@ export async function cancelOpenReport(
   try {
     await (await env.SALES_REPORT.get(report.reportId)).terminate();
   } catch (error) {
-    console.error(JSON.stringify({ ...logAs, event: "terminate_failed", code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ ...logAs, event: "terminate_failed", code: errorCode(error) }));
   }
   return true;
 }

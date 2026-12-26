@@ -23,6 +23,7 @@ import {
 import type { ReportView } from "../reports/store";
 import { type TenantContext, requireTenant } from "../tenant/context";
 import { currentRole } from "../tenant/resolve";
+import { withSpan, safeConsole } from "../observability";
 
 /**
  * The Tasks extension's methods (spec 2026-07-28), served by the same
@@ -103,7 +104,7 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
       try {
         claimed = await forTenant(env, tenant, (db) => claimConfirmation(db, tenant.orgId, report.reportId));
       } catch (error) {
-        console.error(JSON.stringify({ method: "tasks/update", event: "storage_error", code: errorCode(error) }));
+        safeConsole.error(JSON.stringify({ method: "tasks/update", event: "storage_error", code: errorCode(error) }));
         throw new ProtocolError(ProtocolErrorCode.InternalError, ANSWER_FAILED);
       }
       if (!claimed) return {};
@@ -112,9 +113,9 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
       // checks them again, and that the starter is still a member, when it wakes.
       const payload: ConfirmPayload = { answeredBy: tenant.userId, answeredOrg: tenant.orgId, accept };
       try {
-        await (await env.SALES_REPORT.get(report.reportId)).sendEvent({ type: CONFIRM_EVENT, payload });
+        await withSpan("workflow.send_event", { "request.id": tenant.requestId }, async () => (await env.SALES_REPORT.get(report.reportId)).sendEvent({ type: CONFIRM_EVENT, payload }));
       } catch (error) {
-        console.error(JSON.stringify({ method: "tasks/update", event: "send_event_failed", code: errorCode(error) }));
+        safeConsole.error(JSON.stringify({ method: "tasks/update", event: "send_event_failed", code: errorCode(error) }));
         await forTenant(env, tenant, (db) => releaseConfirmation(db, tenant.orgId, report.reportId)).catch(() => {});
         throw new ProtocolError(
           ProtocolErrorCode.InternalError,
@@ -137,7 +138,7 @@ export function registerTaskHandlers(server: McpServer, env: Env): void {
         if (cancelled === "not_allowed") throw new ProtocolError(ProtocolErrorCode.InvalidParams, CANCEL_NOT_ALLOWED);
       } catch (error) {
         if (error instanceof ProtocolError) throw error;
-        console.error(JSON.stringify({ method: "tasks/cancel", event: "storage_error", code: errorCode(error) }));
+        safeConsole.error(JSON.stringify({ method: "tasks/cancel", event: "storage_error", code: errorCode(error) }));
         throw new ProtocolError(ProtocolErrorCode.InternalError, CANCEL_FAILED);
       }
       return {};
@@ -150,7 +151,7 @@ async function stillMember(env: Env, tenant: TenantContext): Promise<boolean> {
   try {
     return (await currentRole(env.AUTH_DB, tenant.userId, tenant.orgId)) !== null;
   } catch (error) {
-    console.error(JSON.stringify({ method: "tasks/update", event: "membership_check_failed", code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ method: "tasks/update", event: "membership_check_failed", code: errorCode(error) }));
     return false;
   }
 }
@@ -191,7 +192,7 @@ async function ownedOrThrow(
   try {
     report = await loadOwnedReport(env, tenant, taskId, access);
   } catch (error) {
-    console.error(JSON.stringify({ method, event: "storage_error", code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ method, event: "storage_error", code: errorCode(error) }));
     throw new ProtocolError(ProtocolErrorCode.InternalError, storageMessage);
   }
   if (!report) throw new ProtocolError(ProtocolErrorCode.InvalidParams, TASK_NOT_FOUND);
@@ -226,10 +227,10 @@ export async function logged<T>(method: string, tenant: { orgId: string; userId:
     // Our own refusals are already in plain words. Anything else would reach the client with its raw message
     // (SECURITY.md R8), so it is replaced, and only its code is logged.
     if (error instanceof ProtocolError) throw error;
-    console.error(JSON.stringify({ event: "task_request_failed", method, requestId: tenant.requestId, code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ event: "task_request_failed", method, requestId: tenant.requestId, code: errorCode(error) }));
     throw new ProtocolError(ProtocolErrorCode.InternalError, TASK_FAILED);
   } finally {
-    console.log(
+    safeConsole.log(
       JSON.stringify({
         event: "task_request",
         method,

@@ -1,4 +1,5 @@
 import { errorCode } from "../db/client";
+import { tagFailure, safeConsole } from "../observability";
 
 /**
  * Tool errors the model can act on.
@@ -22,7 +23,7 @@ export function toolError(text: string) {
 export const ADMIN_ONLY_MESSAGE = "Only a company admin can do this, and you are a member. Nothing was changed. Ask an admin in your company.";
 
 export function adminOnlyError() {
-  return toolError(ADMIN_ONLY_MESSAGE);
+  return tagFailure(toolError(ADMIN_ONLY_MESSAGE), "refused", "not_admin");
 }
 
 /**
@@ -40,7 +41,7 @@ export function storageError(tool: string, error: unknown, nextStep: string) {
     table?: unknown;
     constraint?: unknown;
   };
-  console.error(
+  safeConsole.error(
     JSON.stringify({
       tool,
       event: "storage_error",
@@ -50,7 +51,8 @@ export function storageError(tool: string, error: unknown, nextStep: string) {
     }),
   );
   // Plain words only: no tool name, no database term. `tool` is for the log line above.
-  return toolError(`Something went wrong while reading or saving your company's data, so this didn't finish. ${nextStep}`);
+  const reply = toolError(`Something went wrong while reading or saving your company's data, so this didn't finish. ${nextStep}`);
+  return tagFailure(reply, "error", "storage");
 }
 
 /**
@@ -60,11 +62,12 @@ export function storageError(tool: string, error: unknown, nextStep: string) {
  * its message, and the reply can't say whether anything was saved, because the failure may have come after a write.
  */
 export function unexpectedError(tool: string, error: unknown) {
-  console.error(JSON.stringify({ tool, event: "tool_exception", code: errorCode(error) }));
-  return toolError(
+  safeConsole.error(JSON.stringify({ tool, event: "tool_exception", code: errorCode(error) }));
+  const reply = toolError(
     "Something unexpected went wrong, so this may not have finished. Please check whether it went through before you try again, " +
       "and tell Stockroom support if it keeps happening.",
   );
+  return tagFailure(reply, "error", "exception");
 }
 
 /** Runs a storage call, turning a thrown error into storageError's result. */

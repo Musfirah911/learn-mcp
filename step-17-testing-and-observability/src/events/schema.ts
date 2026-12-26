@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { TenantEnvelopeSchema } from "../tenant/keys";
+import { TraceContextSchema } from "../trace-context";
 
 /**
  * The two events this server emits, as the MCP Events extension describes
@@ -193,6 +194,7 @@ export const EventQueueMessageSchema = z.strictObject({
   v: z.literal(1),
   kind: z.literal("event"),
   tenant: TenantEnvelopeSchema,
+  trace: TraceContextSchema,
   eventId: z.string().min(1).max(100),
 });
 
@@ -205,6 +207,7 @@ export const DeliveryQueueMessageSchema = z.strictObject({
   v: z.literal(1),
   kind: z.literal("delivery"),
   tenant: TenantEnvelopeSchema,
+  trace: TraceContextSchema,
   eventId: z.string().min(1).max(100),
   subscriptionId: z.string().min(1).max(100),
 });
@@ -214,6 +217,7 @@ export const SweepQueueMessageSchema = z.strictObject({
   v: z.literal(1),
   kind: z.literal("sweep"),
   tenant: TenantEnvelopeSchema,
+  trace: TraceContextSchema,
 });
 
 /** Everything about events that travels on the queue. Messages without a `kind` are imports. */

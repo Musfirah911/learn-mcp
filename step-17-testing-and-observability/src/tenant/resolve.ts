@@ -4,6 +4,7 @@ import { type DbEnv, readTenantCatalog } from "../db/client";
 import { type Role, type TenantContext, TenantContextSchema } from "./context";
 import { ENTERPRISE_BINDINGS, type EnterpriseBinding, isEnterpriseBinding } from "./databases";
 import { placementKey } from "./keys";
+import { safeConsole } from "../observability";
 
 /** Why a request gets no tenant context. The guard turns each into a 403. */
 export type TenantRefusal = "no_company_claim" | "not_a_member" | "not_onboarded" | "misconfigured";
@@ -93,7 +94,7 @@ export async function placementOf(env: ResolveEnv, orgId: string): Promise<Place
     return { tier: "enterprise", dbBinding: row.db_binding };
   }
   // The company only, never the row: an operator must fix the catalog.
-  console.error(JSON.stringify({ event: "tenant_catalog_invalid", orgId }));
+  safeConsole.error(JSON.stringify({ event: "tenant_catalog_invalid", orgId }));
   return { refused: "misconfigured" };
 }
 

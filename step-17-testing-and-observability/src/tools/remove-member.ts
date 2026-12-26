@@ -8,6 +8,7 @@ import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
 import { quoteValue } from "./untrusted";
+import { safeConsole } from "../observability";
 
 // By email, never by user ID: no tool takes a user or company ID. The lookup
 // only ever happens inside the caller's own company.
@@ -80,7 +81,7 @@ export function registerRemoveMember(server: McpServer, env: Env): void {
         // every delivery still stops them.
         waitUntil(
           dropSubscriber(tenant.orgId, outcome.userId).catch((error: unknown) => {
-            console.error(JSON.stringify({ event: "drop_subscriptions_failed", requestId: tenant.requestId, code: errorCode(error) }));
+            safeConsole.error(JSON.stringify({ event: "drop_subscriptions_failed", requestId: tenant.requestId, code: errorCode(error) }));
           }),
         );
 

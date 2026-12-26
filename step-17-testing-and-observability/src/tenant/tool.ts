@@ -19,6 +19,7 @@ import { unexpectedError } from "../tools/errors";
 import { HEAVY_READ_WEIGHT, rateLimitError, readRateLimitError } from "../tools/rate-limit";
 import { UNTRUSTED_FIELD, withUntrustedNotice } from "../tools/untrusted";
 import { type TenantContext, TenantContextSchema, currentTenant, requireTenant } from "./context";
+import { type Failure, failureOf, safeConsole, withSpan } from "../observability";
 
 /**
  * A tool's input schema. It must be a strict object (z.strictObject), so an
@@ -91,7 +92,12 @@ export function scopeGate(access: ToolAccess, tool?: string): ScopeChallengeHand
   const check = requireScopes(ACCESS_SCOPE[access]);
   return async (context) => {
     const challenge = await check(context);
-    if (challenge) auditRefusal({ status: 403, reason: "missing_scope", ...(tool ? { tool } : {}), ...whoIs(context) });
+    if (challenge) {
+      // A logger that fails must not turn a refusal into a crash.
+      try {
+        auditRefusal({ status: 403, reason: "missing_scope", ...(tool ? { tool } : {}), ...whoIs(context) });
+      } catch {}
+    }
     return challenge && { ...challenge, errorDescription: insufficientScopeMessage(access) };
   };
 }
@@ -120,6 +126,61 @@ function withNoticeField(schema: z.ZodObject): z.ZodObject {
 }
 
 /**
+ * The one line written for every tool call, and the audit line for it (SECURITY.md R14): who, which company,
+ * which tool, when and how it went. Never the arguments, the result or an error's message.
+ */
+function logToolCall(
+  tool: string,
+  tenant: Pick<TenantContext, "userId" | "orgId" | "requestId">,
+  outcome: "ok" | "asked" | "error" | "limited" | "exception",
+  failure: Failure | undefined,
+  durationMs: number,
+): void {
+  safeConsole.log(
+    JSON.stringify({
+      event: "tool_call",
+      at: new Date().toISOString(),
+      actor: userActor(tenant.userId),
+      tool,
+      orgId: tenant.orgId,
+      userId: tenant.userId,
+      requestId: tenant.requestId,
+      outcome,
+      result: failure?.result ?? "ok",
+      errorType: failure?.errorType ?? null,
+      durationMs,
+    }),
+  );
+}
+
+/**
+ * The SDK refuses arguments that don't match the schema before the tool's callback runs, so those calls are
+ * logged here, from the schema check itself. Zod's issues are not logged: they can quote what was sent.
+ */
+function logInvalidInput<S extends z.ZodObject>(schema: S, tool: string): S {
+  const standard = schema["~standard"];
+  const checked = schema.clone();
+  const seen = <R extends { issues?: unknown }>(result: R): R => {
+    if (result.issues) {
+      try {
+        logToolCall(tool, currentTenant(), "error", { result: "refused", errorType: "invalid_input" }, 0);
+      } catch {}
+    }
+    return result;
+  };
+  Object.defineProperty(checked, "~standard", {
+    value: {
+      ...standard,
+      validate: (value: unknown) => {
+        const result = standard.validate(value);
+        return result instanceof Promise ? result.then(seen) : seen(result);
+      },
+    },
+  });
+  return checked;
+}
+
+/**
  * Registers a tool that runs for the caller's company. Every tool in
  * src/tools/ goes through here, never server.registerTool directly, so every
  * tool:
@@ -128,7 +189,7 @@ function withNoticeField(schema: z.ZodObject): z.ZodObject {
  *   - gets the tenant context the guard resolved for this request (and fails
  *     closed if there is none),
  *   - writes exactly one log line per call: company, user, request, tool,
- *     outcome and duration. Never the arguments, the result, the token or
+ *     result, error type and duration. Never the arguments, the result, the token or
  *     SQL: those can hold a company's data, and logs are shared by every
  *     company (book lessons 18.12 and 19.10).
  */
@@ -154,6 +215,13 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
     const tenant = requireTenant(ctx);
     const started = Date.now();
     let outcome: "ok" | "asked" | "error" | "limited" | "exception" = "exception";
+    let failure: Failure | undefined = { result: "error", errorType: "exception" };
+    // Notes how an answer went and hands it back unchanged.
+    const answer = <R extends object>(how: typeof outcome, reply: R): R => {
+      outcome = how;
+      failure = how === "ok" || how === "asked" ? undefined : failureOf(reply);
+      return reply;
+    };
     try {
       // The confirmation token is the gate's, not the tool's: the handler never sees it.
       const { [CONFIRMATION_TOKEN]: token, ...withoutToken } = input as Record<string, unknown>;
@@ -177,8 +245,7 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
           ...(isWrite ? { beforeAsk: () => rateLimitError(env, tenant) } : {}),
         });
         if (!gate.proceed) {
-          outcome = gate.outcome;
-          return gate.result;
+          return answer(gate.outcome, gate.result);
         }
         counted = gate.confirmed;
       }
@@ -186,8 +253,7 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
       if (isWrite && !counted) {
         const limited = await rateLimitError(env, tenant);
         if (limited) {
-          outcome = "limited";
-          return limited;
+          return answer("limited", limited);
         }
       }
       // Reads are counted too, on their own, higher limit (SECURITY.md R9): a read that calls Workers AI or runs a
@@ -195,36 +261,24 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
       if (!isWrite) {
         const limited = await readRateLimitError(env, tenant, config.heavy ? HEAVY_READ_WEIGHT : 1);
         if (limited) {
-          outcome = "limited";
-          return limited;
+          return answer("limited", limited);
         }
       }
-      const result = await handler(args, tenant, ctx);
-      outcome = result.isError ? "error" : "ok";
+      const result = await withSpan("tool_call", { "tool.name": name, "request.id": tenant.requestId }, () => handler(args, tenant, ctx));
+      answer(result.isError ? "error" : "ok", result);
       return config.untrustedText ? withUntrustedNotice(result) : result;
     } catch (error) {
       // A ProtocolError is thrown on purpose, and its message is ours. Anything else is a surprise: the SDK would
       // send its raw message to the model, so answer in plain words instead and log only its code (SECURITY.md R8).
-      if (error instanceof ProtocolError) throw error;
-      return unexpectedError(name, error);
+      if (error instanceof ProtocolError) {
+        failure = { result: "refused", errorType: "protocol" };
+        throw error;
+      }
+      return answer("exception", unexpectedError(name, error));
     } finally {
       // Workers' clock only moves on I/O, so this measures the time spent
       // waiting on the database and D1, which is what makes a call slow.
-      // This is also the audit line for a call that ran (SECURITY.md R14): who, which company, which tool, when,
-      // and how it went. A call refused before this point has its own line (src/audit.ts).
-      console.log(
-        JSON.stringify({
-          event: "tool_call",
-          at: new Date().toISOString(),
-          actor: userActor(tenant.userId),
-          tool: name,
-          orgId: tenant.orgId,
-          userId: tenant.userId,
-          requestId: tenant.requestId,
-          outcome,
-          durationMs: Date.now() - started,
-        }),
-      );
+      logToolCall(name, tenant, outcome, failure, Date.now() - started);
     }
   };
   // ToolCallback<I> is a conditional type, and TypeScript can't work it out
@@ -236,7 +290,7 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   // against the schema (and every strict one) accepts it. The cast is true: the extended schema is the tool's
   // own plus one optional string, so the SDK's checks of what the handler returns still hold.
   const outputSchema = (config.untrustedText ? withNoticeField(config.outputSchema) : config.outputSchema) as O;
-  const base = { ...rest, outputSchema, scopeChallenge: scopeGate(access, name) };
+  const base = { ...rest, inputSchema: logInvalidInput(config.inputSchema, name), outputSchema, scopeChallenge: scopeGate(access, name) };
   if (ui) {
     // registerAppTool sets _meta.ui.resourceUri and the older "ui/resourceUri" key some hosts still read.
     registerAppTool(server, name, { ...base, _meta: { ui: { resourceUri: ui.resourceUri } } }, callback as ToolCallback<I>);

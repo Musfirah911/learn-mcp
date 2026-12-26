@@ -8,6 +8,7 @@ import { EVENT_MESSAGES, eventError } from "./messages";
 import { type DeliveryQueueMessage, type EventQueueMessage, type EventWork, EventWorkSchema, type SweepQueueMessage } from "./schema";
 import { deleteOldEvents, findEvent, markPublished, unpublishedEvents } from "./store";
 import { postSigned, sendTerminated } from "./webhook";
+import { originAttributes, withSpan, safeConsole } from "../observability";
 
 /**
  * The events half of the queue consumer. Events share the order-imports queue
@@ -63,17 +64,20 @@ export async function handleEventMessage(message: EventMessage, queue: string, e
       message.ack();
       return;
     }
-    const handled = queue === IMPORT_DLQ ? await giveUp(parsed.data) : await work(parsed.data, message.attempts, env);
+    const data = parsed.data;
+    const handled = await withSpan(`queue.${data.kind}`, originAttributes(data.tenant.requestId, data.trace), () =>
+      queue === IMPORT_DLQ ? giveUp(data) : work(data, message.attempts, env),
+    );
     outcome = handled.outcome;
     if (handled.retryAfter === undefined) message.ack();
     else message.retry({ delaySeconds: handled.retryAfter });
   } catch (error) {
     // Only the code: an error's message can quote a company's rows.
-    console.error(JSON.stringify({ event: "event_message_error", queue, code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ event: "event_message_error", queue, code: errorCode(error) }));
     message.retry();
   } finally {
     // Who and what happened. Never the payload, the address or the secret.
-    console.log(
+    safeConsole.log(
       JSON.stringify({
         event: "event_message",
         queue,
@@ -126,7 +130,7 @@ async function fanOut(message: EventQueueMessage, env: EventConsumerEnv): Promis
   // Only the company's members right now are ever asked.
   const members = await currentMembers(env.AUTH_DB, orgId, MAX_MEMBERS + 1);
   if (members.length > MAX_MEMBERS) {
-    console.error(JSON.stringify({ event: "event_members_over_limit", orgId, requestId, limit: MAX_MEMBERS }));
+    safeConsole.error(JSON.stringify({ event: "event_members_over_limit", orgId, requestId, limit: MAX_MEMBERS }));
   }
   const deliveries: DeliveryQueueMessage[] = [];
   for (const userId of members.slice(0, MAX_MEMBERS)) {
@@ -144,12 +148,14 @@ async function fanOut(message: EventQueueMessage, env: EventConsumerEnv): Promis
       await state.pushEvent(found.event);
     }
     for (const subscriptionId of wants.webhooks) {
-      deliveries.push({ v: 1, kind: "delivery", tenant: { orgId, userId, requestId }, eventId: message.eventId, subscriptionId });
+      deliveries.push({ v: 1, kind: "delivery", tenant: { orgId, userId, requestId }, eventId: message.eventId, subscriptionId, trace: message.trace });
     }
   }
   for (let i = 0; i < deliveries.length; i += SEND_BATCH) {
     service.allow("publish_event");
-    await env.ORDER_IMPORTS.sendBatch(deliveries.slice(i, i + SEND_BATCH).map((body) => ({ body })));
+    await withSpan("queue.send", { "request.id": requestId }, () =>
+      env.ORDER_IMPORTS.sendBatch(deliveries.slice(i, i + SEND_BATCH).map((body) => ({ body }))),
+    );
   }
 
   // Only now is it done. A crash before this line repeats the steps above, and the records in UserState catch the repeats.

@@ -10,6 +10,7 @@ import { EVENT_ERROR_CODES, EVENT_MESSAGES, type EventFailure, eventError } from
 import { EVENT_DEFINITIONS, EXTENSION_ID, type EventName, isEventName, parseArguments, toOccurrence } from "./schema";
 import { ORDER_RETENTION_MS, eventsAfter, latestSeq } from "./store";
 import { parseCallbackUrl, resolvesPublicly, secretBytes, verifyEndpoint } from "./webhook";
+import { safeConsole } from "../observability";
 
 /**
  * The Events extension's methods (io.modelcontextprotocol/events, Beta):
@@ -259,10 +260,10 @@ export async function handled<T>(method: string, tenant: TenantContext, whenBrok
       outcome = `refused ${error.code}`;
       throw error;
     }
-    console.error(JSON.stringify({ event: "event_request_failed", method, requestId: tenant.requestId, code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ event: "event_request_failed", method, requestId: tenant.requestId, code: errorCode(error) }));
     throw new ProtocolError(ProtocolErrorCode.InternalError, whenBroken);
   } finally {
     const { orgId, userId, requestId } = tenant;
-    console.log(JSON.stringify({ event: "event_request", method, orgId, userId, requestId, outcome, durationMs: Date.now() - started }));
+    safeConsole.log(JSON.stringify({ event: "event_request", method, orgId, userId, requestId, outcome, durationMs: Date.now() - started }));
   }
 }

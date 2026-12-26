@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { TenantEnvelopeSchema } from "../tenant/keys";
 import { quoteValue } from "../tools/untrusted";
+import { TraceContextSchema } from "../trace-context";
 
 /**
  * The shapes shared by the three ends of a sales report: the tool that starts
@@ -47,6 +48,7 @@ export const MAX_REPORT_YEARS = 10;
 export const ReportParamsSchema = z
   .strictObject({
     tenant: TenantEnvelopeSchema,
+    trace: TraceContextSchema,
     year: z.number().int().min(MIN_YEAR).max(MAX_YEAR),
     endYear: z.number().int().min(MIN_YEAR).max(MAX_YEAR).optional(),
     confirmed: z.boolean().optional(),

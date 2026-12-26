@@ -2,6 +2,7 @@ import { type Db, errorCode } from "../db/client";
 import type { TenantEnvelope } from "../tenant/keys";
 import { type EventName, type EventQueueMessage, type EventWork, type OrderCreatedData, orderEventId, parsePayload, targetEventId } from "./schema";
 import { insertEvent, lockEvents, monthAgainstTarget } from "./store";
+import { currentTrace, withSpan, safeConsole } from "../observability";
 
 /**
  * How an event leaves this server: the transactional outbox.
@@ -46,7 +47,7 @@ async function record(db: Db, by: TenantEnvelope, eventId: string, name: EventNa
   // bug; throwing here would cost the user their order, so it is logged instead.
   const parsed = parsePayload(name, data);
   if (!parsed.success) {
-    console.error(JSON.stringify({ event: "event_payload_invalid", name, orgId: by.orgId, requestId: by.requestId }));
+    safeConsole.error(JSON.stringify({ event: "event_payload_invalid", name, orgId: by.orgId, requestId: by.requestId }));
     return [];
   }
   await lockEvents(db, by.orgId);
@@ -61,11 +62,14 @@ export type PublishEnv = { ORDER_IMPORTS: { sendBatch(messages: { body: EventWor
 export async function publishEvents(env: PublishEnv, by: TenantEnvelope, eventIds: string[]): Promise<void> {
   if (eventIds.length === 0) return;
   try {
-    await env.ORDER_IMPORTS.sendBatch(
-      eventIds.map((eventId) => ({ body: { v: 1, kind: "event", tenant: by, eventId } satisfies EventQueueMessage })),
+    const trace = currentTrace();
+    await withSpan("queue.send", { "request.id": by.requestId, "queue.messages": eventIds.length }, () =>
+      env.ORDER_IMPORTS.sendBatch(
+        eventIds.map((eventId) => ({ body: { v: 1, kind: "event", tenant: by, eventId, ...trace } satisfies EventQueueMessage })),
+      ),
     );
   } catch (error) {
-    console.error(
+    safeConsole.error(
       JSON.stringify({ event: "event_publish_failed", orgId: by.orgId, requestId: by.requestId, events: eventIds.length, code: errorCode(error) }),
     );
   }

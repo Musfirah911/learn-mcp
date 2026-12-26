@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import type { TenantContext } from "../tenant/context";
 import { type RouterEnv, connectionStringFor } from "../tenant/router";
+import { withSpan, safeConsole } from "../observability";
 
 /**
  * The only file in src/ that imports the database driver, and the only one
@@ -68,7 +69,7 @@ export async function readTenantCatalog(env: Pick<DbEnv, "HYPERDRIVE">, orgId: s
 
 /** The one place that sets the company: one transaction, then commit. */
 async function inCompanyTransaction<T>(connectionString: string, orgId: string, run: (db: Db) => Promise<T>): Promise<T> {
-  return withClient(connectionString, async (db) => {
+  return withSpan("db.transaction", {}, () => withClient(connectionString, async (db) => {
     await db.query("BEGIN");
     try {
       // The company is a parameter, never pasted into the SQL text.
@@ -80,7 +81,7 @@ async function inCompanyTransaction<T>(connectionString: string, orgId: string, 
       await db.query("ROLLBACK").catch(() => {});
       throw error;
     }
-  });
+  }));
 }
 
 /**
@@ -113,7 +114,7 @@ export async function withClient<T>(connectionString: string, run: (db: Db) => P
     // While closing, the socket reports "This socket has been closed". The
     // result is already in hand, so it is noise, not a failure.
     if (closing) return;
-    console.error(JSON.stringify({ event: "db_error", code: errorCode(error) }));
+    safeConsole.error(JSON.stringify({ event: "db_error", code: errorCode(error) }));
   });
 
   await client.connect();
@@ -123,7 +124,7 @@ export async function withClient<T>(connectionString: string, run: (db: Db) => P
     // Close even when run() throws, so no socket is left open.
     closing = true;
     await client.end().catch((error: unknown) => {
-      console.error(JSON.stringify({ event: "db_close_error", code: errorCode(error) }));
+      safeConsole.error(JSON.stringify({ event: "db_close_error", code: errorCode(error) }));
     });
   }
 }

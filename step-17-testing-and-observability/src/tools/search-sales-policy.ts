@@ -8,6 +8,7 @@ import { registerTenantTool } from "../tenant/tool";
 import { toolError, withStorage } from "./errors";
 import { quoteValue } from "./untrusted";
 import { text } from "./validation";
+import { tagFailure } from "../observability";
 
 // Only the question. The company comes from the verified token, so there is
 // no field for one, and a strict object refuses an extra argument.
@@ -63,7 +64,7 @@ export function registerSearchSalesPolicy(server: McpServer, env: Env): void {
       try {
         embedded = await embed(env, [question]);
       } catch {
-        return toolError("The question couldn't be turned into a search just now. Try again in a moment.");
+        return tagFailure(toolError("The question couldn't be turned into a search just now. Try again in a moment."), "error", "ai");
       }
       const vector = embedded.vectors[0]!;
       const threshold = thresholdFor(embedded.model);

@@ -14,6 +14,7 @@ import {
 import { recentEvents } from "../events/store";
 import { registerTenantTool } from "../tenant/tool";
 import { storageError, toolError } from "./errors";
+import { tagFailure } from "../observability";
 
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 20;
@@ -77,7 +78,7 @@ export function registerListRecentEvents(server: McpServer, env: Env): void {
         return { content: [{ type: "text", text }], structuredContent };
       } catch (error) {
         storageError("list_recent_events", error, ""); // for its log line only
-        return toolError(EVENT_MESSAGES.cantLoad);
+        return tagFailure(toolError(EVENT_MESSAGES.cantLoad), "error", "storage");
       }
     },
   );

@@ -38,6 +38,7 @@ import {
   setStep,
   stopReport,
 } from "./store";
+import { originAttributes, withSpan, safeConsole } from "../observability";
 
 /**
  * generate_sales_report: a year-end report built in stages, then published
@@ -108,7 +109,16 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     const reportId = event.instanceId;
     // The year is whatever the params say, fixed when the run was started, so the step names built from it
     // ("load-2025-07") are the same on every replay. Nothing here reads the clock to choose it.
-    const { tenant, year, endYear, confirmed } = ReportParamsSchema.parse(event.payload);
+    const params = ReportParamsSchema.parse(event.payload);
+    const { tenant, trace } = params;
+    // One span per run() call, carrying the request that started the report.
+    return withSpan("workflow.run", { ...originAttributes(tenant.requestId, trace), "report.id": reportId }, () =>
+      this.build(step, reportId, params),
+    );
+  }
+
+  private async build(step: WorkflowStep, reportId: string, params: ReportParams): Promise<{ outcome: string }> {
+    const { tenant, year, endYear, confirmed } = params;
     const env = this.env;
 
     // Where the run is, for the failure record. Only control flow assigns it,
@@ -285,13 +295,13 @@ async function logged<T>(
   const started = Date.now();
   let outcome = "error";
   try {
-    const result = await run();
+    const result = await withSpan("workflow.step", { "step.name": step, "report.id": reportId, "request.id": tenant.requestId }, run);
     outcome = outcomeOf(result);
     return result;
   } catch (error) {
     throw error;
   } finally {
-    console.log(
+    safeConsole.log(
       JSON.stringify({
         event: "report_step",
         step,

@@ -1,6 +1,7 @@
 import { userState } from "../state/stub";
 import type { TenantContext } from "../tenant/context";
 import { toolError } from "./errors";
+import { tagFailure } from "../observability";
 
 const DEFAULT_LIMIT = 20;
 const DEFAULT_READ_LIMIT = 120;
@@ -24,10 +25,10 @@ export async function rateLimitError(env: { WRITE_RATE_LIMIT: string }, tenant: 
   const check = await userState(tenant).checkRate(limit);
   if (check.ok) return undefined;
   const seconds = check.retryAfterSeconds;
-  return toolError(
+  return tagFailure(toolError(
     `You're making changes too quickly. Up to ${limit} changes a minute are allowed, and this one went over that. ` +
       `Nothing was changed. Please wait ${seconds} ${seconds === 1 ? "second" : "seconds"} and try again.`,
-  );
+  ), "refused", "rate_limit");
 }
 
 /**
@@ -41,8 +42,8 @@ export async function readRateLimitError(env: { READ_RATE_LIMIT?: string }, tena
   const check = await userState(tenant).checkWindow("read", limit, MINUTE_MS, weight);
   if (check.ok) return undefined;
   const seconds = check.retryAfterSeconds;
-  return toolError(
+  return tagFailure(toolError(
     `You're asking for things too quickly. Up to ${limit} requests a minute are allowed, and this one went over that. ` +
       `Nothing was changed. Please wait ${seconds} ${seconds === 1 ? "second" : "seconds"} and try again.`,
-  );
+  ), "refused", "rate_limit");
 }
