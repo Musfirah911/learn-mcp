@@ -48,6 +48,10 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@v4
+      # The boundaries in ARCHITECTURE.md. Needs no install, so it goes first and fails fast. Run through bash,
+      # so it doesn't depend on the executable bit, which a commit from Windows doesn't set.
+      - name: Check the architecture
+        run: bash scripts/check-architecture.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 26
