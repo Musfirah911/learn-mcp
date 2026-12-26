@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStockroomApp } from "../shared/useStockroomApp.ts";
 import type { OrderPage } from "../shared/types.ts";
+import { PAGE_FAILED, connectFailed, logFailure, shownReason } from "../shared/errors.ts";
 import "../shared/theme.css";
 import "./styles.css";
 
@@ -18,10 +19,6 @@ function readPage(result: { structuredContent?: unknown; isError?: boolean }): O
   if (result.isError) return null;
   const s = result.structuredContent as Partial<OrderPage> | undefined;
   return s && Array.isArray(s.orders) && s.matching ? (s as OrderPage) : null;
-}
-
-function textOf(result: { content?: { type: string; text?: string }[] }): string {
-  return (result.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n").trim();
 }
 
 function OrdersTable() {
@@ -45,7 +42,7 @@ function OrdersTable() {
       history.current = [];
       current.current = undefined;
       setPage(next);
-      setFallback(next ? null : textOf(result) || "No orders to show.");
+      setFallback(next ? null : shownReason("orders-table", result, "No orders to show."));
     };
   });
 
@@ -62,7 +59,7 @@ function OrdersTable() {
         const next = readPage(result);
         if (!next) {
           // Keep the page the user is looking at and show the tool's own message.
-          setError(textOf(result) || "Could not load that page.");
+          setError(shownReason("orders-table", result, PAGE_FAILED));
           return;
         }
         if (direction === "next") history.current.push(current.current);
@@ -70,7 +67,8 @@ function OrdersTable() {
         current.current = cursor;
         setPage(next);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load that page.");
+        logFailure("orders-table", e);
+        setError(PAGE_FAILED);
       } finally {
         setBusy(false);
       }
@@ -83,7 +81,7 @@ function OrdersTable() {
     ? { paddingTop: inset.top + 12, paddingRight: inset.right + 12, paddingBottom: inset.bottom + 12, paddingLeft: inset.left + 12 }
     : undefined;
 
-  if (connectError) return <main className="wrap" style={style}><p role="alert">Could not connect: {connectError.message}</p></main>;
+  if (connectError) return <main className="wrap" style={style}><p role="alert">{connectFailed}</p></main>;
   if (!page) return <main className="wrap" style={style}><p className="muted">{fallback ?? "Loading orders…"}</p></main>;
 
   const canGoBack = history.current.length > 0;

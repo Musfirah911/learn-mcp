@@ -86,7 +86,7 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
       try {
         embedded = await embed(env, split.passages.map((p) => p.content));
       } catch {
-        return toolError("The rules couldn't be embedded just now, so nothing was changed. Try again in a moment.");
+        return toolError("The rules couldn't be saved just now, so nothing was changed. Try again in a moment.");
       }
       const passages = split.passages.map((p, i) => ({ ...p, vector: embedded.vectors[i]! }));
 

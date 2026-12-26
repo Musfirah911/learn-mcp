@@ -22,23 +22,23 @@ export const currencyInput = z
   .toUpperCase()
   // A length limit as well as the pattern, so the advertised schema bounds the text. abort stops the checks after
   // it, so a too-long value gets this sentence once, not twice.
-  .max(3, { error: "currency must be a three-letter ISO 4217 code, such as USD, EUR or PKR.", abort: true })
-  .regex(/^[A-Z]{3}$/, { error: "currency must be a three-letter ISO 4217 code, such as USD, EUR or PKR." })
-  .refine(isKnownCurrency, { error: "currency isn't a known ISO 4217 code. Use one such as USD, EUR or PKR." })
+  .max(3, { error: "The currency must be a three-letter code, such as USD, EUR or PKR.", abort: true })
+  .regex(/^[A-Z]{3}$/, { error: "The currency must be a three-letter code, such as USD, EUR or PKR." })
+  .refine(isKnownCurrency, { error: "That currency code isn't known. Use one such as USD, EUR or PKR." })
   .describe("Three-letter ISO 4217 currency code, such as USD, EUR or PKR.");
 
 export const monthInput = z
-  .number({ error: "fiscal_year_start_month must be a whole number from 1 to 12." })
-  .int({ error: "fiscal_year_start_month must be a whole number from 1 to 12." })
-  .min(1, { error: "fiscal_year_start_month must be from 1 (January) to 12 (December)." })
-  .max(12, { error: "fiscal_year_start_month must be from 1 (January) to 12 (December)." })
+  .number({ error: "The month your financial year starts must be a whole number from 1 to 12." })
+  .int({ error: "The month your financial year starts must be a whole number from 1 to 12." })
+  .min(1, { error: "The month your financial year starts must be from 1 (January) to 12 (December)." })
+  .max(12, { error: "The month your financial year starts must be from 1 (January) to 12 (December)." })
   .describe("The month the fiscal year starts: 1 = January ... 7 = July ... 12 = December.");
 
 export const thresholdInput = z
-  .number({ error: "sales_threshold must be a number." })
-  .min(0, { error: "sales_threshold can't be negative. Use 0 for no threshold." })
-  .max(MAX_THRESHOLD, { error: `sales_threshold can be at most ${MAX_THRESHOLD}.` })
-  .multipleOf(0.01, { error: "sales_threshold can have at most two decimal places." })
+  .number({ error: "The large-sale amount must be a number." })
+  .min(0, { error: "The large-sale amount can't be negative. Use 0 for none." })
+  .max(MAX_THRESHOLD, { error: `The large-sale amount can be at most ${MAX_THRESHOLD}.` })
+  .multipleOf(0.01, { error: "The large-sale amount can have at most two decimal places." })
   .describe("An order total at or above this, in the company's currency, counts as a large sale. 0 = no threshold.");
 
 export function describeSettings(s: CompanySettings): string {

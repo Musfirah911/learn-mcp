@@ -23,7 +23,7 @@ export const isVisibleMultilineText = (text: string): boolean => !HIDDEN_BUT_NEW
 
 /** The refusal for text with a hidden character, in plain words. */
 export const hiddenCharacterError = (label: string) => ({
-  error: `${label} can't contain control or invisible characters. Remove them and try again.`,
+  error: `${label} can't contain hidden characters. Remove them and try again.`,
 });
 
 /** The text with every hidden character (newlines included) removed. For quoting values in a reply, never for storing. */

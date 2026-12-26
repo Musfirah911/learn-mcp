@@ -132,8 +132,8 @@ describe("get_import_status", () => {
 
     // A colleague in the same company, and a user of another company, get the same answer as for an ID that doesn't exist.
     const unknownId = "11111111-2222-4333-8444-555555555555";
-    const notFound = (id: string) =>
-      `No import ${id} was found among the imports you started. Check the ID, or leave import_id out to see your most recent import.`;
+    const notFound = (_id: string) =>
+      "We couldn't find that import among the ones you started. Check the ID, or ask without one to see your most recent import.";
     for (const who of [colleague, outsider]) {
       const theirs = await statusOf(who, { import_id: importId });
       expect(theirs.isError).toBe(true);
@@ -155,7 +155,7 @@ describe("get_import_status", () => {
         return { error: String(thrown) };
       }
     })();
-    expect(error).toMatch(/import_id must be the ID bulk_import_orders returned/);
+    expect(error).toMatch(/That isn't an import ID we recognise\. Use the one bulk_import_orders gave you/);
   });
 
   it("reports a finished import when its last message died, and a refused one with the reason", async () => {

@@ -13,17 +13,17 @@ const noControl = (s: string) => !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.te
 const inputSchema = z
   .strictObject({
     monthly_revenue_target: z
-      .number({ error: "monthly_revenue_target must be a number." })
-      .min(0, { error: "monthly_revenue_target can't be negative." })
-      .max(PLAYBOOK_LIMITS.targetMax, { error: `monthly_revenue_target can be at most ${PLAYBOOK_LIMITS.targetMax}.` })
-      .multipleOf(0.01, { error: "monthly_revenue_target can have at most two decimal places." })
+      .number({ error: "The monthly sales target must be a number." })
+      .min(0, { error: "The monthly sales target can't be negative." })
+      .max(PLAYBOOK_LIMITS.targetMax, { error: `The monthly sales target can be at most ${PLAYBOOK_LIMITS.targetMax}.` })
+      .multipleOf(0.01, { error: "The monthly sales target can have at most two decimal places." })
       .optional()
       .describe("The company's monthly revenue target, in its currency. 0 or more, at most two decimal places."),
     product_terms: z
       .string()
       .trim()
-      .max(PLAYBOOK_LIMITS.termsChars, { error: `product_terms is at most ${PLAYBOOK_LIMITS.termsChars} characters.` })
-      .refine((s) => noControl(s.replace(/[\n\t]/g, "")) && isVisibleMultilineText(s), { error: "product_terms can't contain control or invisible characters." })
+      .max(PLAYBOOK_LIMITS.termsChars, { error: `The product terms can be at most ${PLAYBOOK_LIMITS.termsChars} characters.` })
+      .refine((s) => noControl(s.replace(/[\n\t]/g, "")) && isVisibleMultilineText(s), { error: "The product terms can't contain hidden characters." })
       .optional()
       .describe(`The company's product terms, plain text, up to ${PLAYBOOK_LIMITS.termsChars} characters. An empty string clears them.`),
     signoff_steps: z
@@ -33,7 +33,7 @@ const inputSchema = z
           .trim()
           .min(1, { error: "A sign-off step can't be empty." })
           .max(PLAYBOOK_LIMITS.stepChars, { error: `A sign-off step is at most ${PLAYBOOK_LIMITS.stepChars} characters.` })
-          .refine(isVisibleText, { error: "A sign-off step can't contain control or invisible characters." }),
+          .refine(isVisibleText, { error: "A sign-off step can't contain hidden characters." }),
       )
       .max(PLAYBOOK_LIMITS.steps, { error: `There can be at most ${PLAYBOOK_LIMITS.steps} sign-off steps.` })
       .optional()
@@ -42,7 +42,7 @@ const inputSchema = z
   })
   // The confirmation token isn't a playbook value, so it doesn't count as something to change.
   .refine((args) => Object.entries(args).some(([key, v]) => key !== CONFIRMATION_TOKEN && v !== undefined), {
-    error: "Give at least one of monthly_revenue_target, product_terms or signoff_steps to change.",
+    error: "Say what to change: the monthly sales target, the product terms or the sign-off steps.",
   });
 
 export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void {

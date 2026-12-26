@@ -11,7 +11,7 @@ export const MAX_FAILURES_SHOWN = 10;
 
 const inputSchema = z.strictObject({
   import_id: z
-    .uuid({ error: "import_id must be the ID bulk_import_orders returned, such as 2f1d6f0a-52a5-4d0c-8a51-6f0c3f8f5b10." })
+    .uuid({ error: "That isn't an import ID we recognise. Use the one bulk_import_orders gave you." })
     .optional()
     .describe("The import's ID, as returned by bulk_import_orders. Leave it out for the user's most recent import."),
 });
@@ -91,7 +91,7 @@ export function registerGetImportStatus(server: McpServer, env: Env): void {
         if (!progress) {
           return toolError(
             import_id
-              ? `No import ${import_id} was found among the imports you started. Check the ID, or leave import_id out to see your most recent import.`
+              ? "We couldn't find that import among the ones you started. Check the ID, or ask without one to see your most recent import."
               : "You haven't started an import yet. Start one with bulk_import_orders.",
           );
         }

@@ -84,7 +84,7 @@ export function registerCompareDesigns(server: McpServer, env: Env): void {
         forTenant(env, tenant, async (db) => {
           if ((await flatRowCount(db, tenant.orgId)) === 0) {
             return toolError(
-              "Your company has no copy of the old flat spreadsheet, so there is nothing to compare. The server's operator can copy the sample data into your company with `npm run neon:seed -- --org <company ID>`. You can still use answer_business_question and describe_schema.",
+              "Your company has no copy of the old spreadsheet, so there is nothing to compare. You can still use answer_business_question and describe_schema.",
             );
           }
 

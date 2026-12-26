@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { useStockroomApp } from "../shared/useStockroomApp.ts";
-import { type CreatedOrder, type OrderFormChoices, textOf } from "../shared/types.ts";
+import { type CreatedOrder, type OrderFormChoices } from "../shared/types.ts";
+import { CREATE_UNCONFIRMED, connectFailed, logFailure, shownReason } from "../shared/errors.ts";
 import "../shared/theme.css";
 import "./styles.css";
 
@@ -32,7 +33,7 @@ function OrderForm() {
     a.ontoolresult = (result) => {
       const next = readChoices(result);
       setChoices(next);
-      setFallback(next ? null : textOf(result) || "The form could not be opened.");
+      setFallback(next ? null : shownReason("order-form", result, "The form could not be opened."));
     };
   });
 
@@ -53,11 +54,11 @@ function OrderForm() {
       const result = await app.callServerTool({ name: "create_order", arguments: { customer, items } });
       if (result.isError) {
         // Keep what the user typed, and show the tool's own message.
-        setError(textOf(result) || "The order was not created.");
+        setError(shownReason("order-form", result, CREATE_UNCONFIRMED));
         return;
       }
       const order = result.structuredContent as CreatedOrder | undefined;
-      if (!order) return setError(textOf(result) || "The order was not created.");
+      if (!order) return setError(shownReason("order-form", result, CREATE_UNCONFIRMED));
       setCreated(order);
       // Tell the conversation in one line, so the model knows the order exists. This is sent as the USER's own
       // message, so it holds only what the server made (the order number and the total), never the customer's name:
@@ -71,7 +72,8 @@ function OrderForm() {
         /* The order is saved either way; the host just didn't take the message. */
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The order was not created.");
+      logFailure("order-form", err);
+      setError(CREATE_UNCONFIRMED);
     } finally {
       setBusy(false);
     }
@@ -89,7 +91,7 @@ function OrderForm() {
     ? { paddingTop: inset.top + 12, paddingRight: inset.right + 12, paddingBottom: inset.bottom + 12, paddingLeft: inset.left + 12 }
     : undefined;
 
-  if (connectError) return <main className="wrap" style={style}><p role="alert">Could not connect: {connectError.message}</p></main>;
+  if (connectError) return <main className="wrap" style={style}><p role="alert">{connectFailed}</p></main>;
   if (!choices) return <main className="wrap" style={style}><p className="muted">{fallback ?? "Opening the form…"}</p></main>;
 
   if (created) {

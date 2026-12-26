@@ -17,7 +17,7 @@ const inputSchema = z
   })
   // The confirmation token isn't a setting, so it doesn't count as something to change.
   .refine((args) => Object.entries(args).some(([key, value]) => key !== CONFIRMATION_TOKEN && value !== undefined), {
-    error: "Give at least one of currency, fiscal_year_start_month or sales_threshold to change.",
+    error: "Say what to change: the currency, the month your financial year starts, or the large-sale amount.",
   });
 
 const outputSchema = CompanySettingsSchema;

@@ -161,7 +161,7 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
       const today = todayUtc();
       const orderDate = order_date ?? today;
       if (orderDate > today) {
-        return toolError(`No order was created: order_date ${orderDate} is in the future. Use today (${today}) or an earlier date.`);
+        return toolError(`No order was created: the order date ${orderDate} is in the future. Use today (${today}) or an earlier date.`);
       }
 
       return withStorage("create_order", "Nothing was saved; try again in a moment.", async () => {

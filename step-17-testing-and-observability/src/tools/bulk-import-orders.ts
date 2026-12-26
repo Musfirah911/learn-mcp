@@ -14,9 +14,9 @@ const HEADER = CSV_COLUMNS.join(",");
 const inputSchema = z.strictObject({
   csv: z
     .string()
-    .min(1, { error: "csv is empty. Send the CSV text, starting with the header line." })
+    .min(1, { error: "The file is empty. Send its text, starting with the line of column names." })
     // Zod counts characters; the byte limit is checked again in the handler.
-    .max(MAX_CSV_BYTES, { error: `csv is too long: the limit is ${MAX_CSV_BYTES} bytes. Split the file and import each part with its own call.` })
+    .max(MAX_CSV_BYTES, { error: "The file is too large (the limit is about 64 KB). Split it and import each part separately." })
     .describe(
       `The CSV text. The first line must be exactly: ${HEADER}. Then one line per order line, up to ${MAX_ROWS}: ` +
         "order_no is the customer's own order number (lines with the same order_no form one order), order_date is YYYY-MM-DD, " +
@@ -89,7 +89,7 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
           insertImport(db, tenant.orgId, { importId, createdBy: tenant.userId, totalRows }),
         );
       } catch (error) {
-        return storageError("bulk_import_orders", error, "Nothing was queued; try again in a moment.");
+        return storageError("bulk_import_orders", error, "Nothing was imported. Please try again in a moment.");
       }
 
       // 2. Queue the rows. The company and user come from the verified
@@ -102,9 +102,9 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
         // failed so get_import_status doesn't show it waiting forever.
         console.error(JSON.stringify({ tool: "bulk_import_orders", event: "queue_send_failed", name: error instanceof Error ? error.name : "unknown" }));
         await forTenant(env, tenant, (db) =>
-          stopImport(db, tenant.orgId, importId, "failed", "The rows could not be queued. Start the import again."),
+          stopImport(db, tenant.orgId, importId, "failed", "The import could not be started. Please start it again."),
         ).catch(() => {});
-        return toolError("The import couldn't be queued, so nothing will be imported. Try again in a moment.");
+        return toolError("The import couldn't be started, so nothing will be imported. Try again in a moment.");
       }
 
       const result = { import_id: importId, total_rows: totalRows, status: "queued" as const };

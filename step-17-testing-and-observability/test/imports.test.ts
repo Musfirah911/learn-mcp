@@ -36,15 +36,15 @@ describe("parseImportCsv checks the file's shape", () => {
   });
 
   it.each([
-    ["a wrong header", "order,date,customer,product,qty,price\nPO-1,2024-03-01,a@example.com,Drill,1,89", /first line must be exactly this header/],
-    ["no rows", HEADER, /no rows/],
-    ["an empty file", "\n\n", /first line must be exactly this header/],
-    ["too many rows", csvOf(Array.from({ length: MAX_ROWS + 1 }, (_, i) => `P${i},2024-03-01,a@b.co,D,1,1`)), /limit is 500/],
+    ["a wrong header", "order,date,customer,product,qty,price\nPO-1,2024-03-01,a@example.com,Drill,1,89", /first line of the file must be exactly these column names/],
+    ["no rows", HEADER, /no orders/],
+    ["an empty file", "\n\n", /first line of the file must be exactly these column names/],
+    ["too many rows", csvOf(Array.from({ length: MAX_ROWS + 1 }, (_, i) => `P${i},2024-03-01,a@b.co,D,1,1`)), /takes up to 500/],
     ["a row with too few values", csvOf([line(1), "PO-2,2024-03-02,a@example.com,Drill,1"]), /Row 2 has 5 values/],
     ["an unquoted comma", csvOf(["PO-1,2024-03-01,a@example.com,Hose, 20 m,1,21"]), /Row 1 has 7 values/],
-    ["an unclosed quote", csvOf(['PO-1,2024-03-01,a@example.com,"Drill,1,89']), /can't be read/],
+    ["an unclosed quote", csvOf(['PO-1,2024-03-01,a@example.com,"Drill,1,89']), /file can't be read/],
     ["a value that is too long", csvOf([`PO-1,2024-03-01,a@example.com,${"x".repeat(201)},1,89`]), /longer than 200/],
-    ["too many bytes", csvOf([`PO-1,2024-03-01,a@example.com,${"é".repeat(MAX_CSV_BYTES / 2)},1,89`]), /limit is 64000/],
+    ["too many bytes", csvOf([`PO-1,2024-03-01,a@example.com,${"é".repeat(MAX_CSV_BYTES / 2)},1,89`]), /limit is about 64 KB/],
   ])("refuses %s, saying what to fix", (_name, csv, message) => {
     const parsed = parseImportCsv(csv);
     expect(parsed.ok).toBe(false);
@@ -194,7 +194,7 @@ describe("bulk_import_orders through /mcp", () => {
 
     const wrongHeader = (await callToolAs(admin.accessToken, "bulk_import_orders", { csv: "order,date\nPO-1,2024-03-01" })) as Result;
     expect(wrongHeader.isError).toBe(true);
-    expect(wrongHeader.content[0]!.text).toContain(`first line must be exactly this header: ${HEADER}`);
+    expect(wrongHeader.content[0]!.text).toContain(`first line of the file must be exactly these column names: ${HEADER}`);
 
     const shortRow = (await callToolAs(admin.accessToken, "bulk_import_orders", { csv: csvOf([line(1), "PO-2,2024-03-02"]) })) as Result;
     expect(shortRow.isError).toBe(true);
@@ -211,10 +211,10 @@ describe("bulk_import_orders through /mcp", () => {
 
     const result = (await callToolAs(admin.accessToken, "bulk_import_orders", { csv: csvOf([line(1)]) })) as Result;
     expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toBe("The import couldn't be queued, so nothing will be imported. Try again in a moment.");
+    expect(result.content[0]!.text).toBe("The import couldn't be started, so nothing will be imported. Try again in a moment.");
 
     const added = (await importsOf(adminOrg)).filter((i) => !before.includes(i.import_id));
     expect(added).toHaveLength(1);
-    expect(added[0]).toMatchObject({ status: "failed", status_reason: "The rows could not be queued. Start the import again.", total_rows: 1 });
+    expect(added[0]).toMatchObject({ status: "failed", status_reason: "The import could not be started. Please start it again.", total_rows: 1 });
   });
 });

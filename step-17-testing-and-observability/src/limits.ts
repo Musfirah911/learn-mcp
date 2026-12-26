@@ -11,7 +11,7 @@
 export const MAX_MCP_BODY_BYTES = 256_000;
 
 export const TOO_LARGE_MESSAGE =
-  "That request was far larger than this server accepts, so it was not read. Nothing was changed. Send less at a time and try again.";
+  "That request was far too large for Stockroom, so it was not read. Nothing was changed. Send less at a time and try again.";
 
 /**
  * The body as text, or null when it is longer than `maxBytes`. Stops reading as soon as the limit is passed.

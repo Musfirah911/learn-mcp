@@ -8,3 +8,7 @@
 2. Deploy, sending the secrets with it: `npm run deploy -- --secrets-file .env.secrets`
    (`cf workers secrets update` fails before the Worker exists, so don't use it for the first deploy.)
 3. Add a step 17 connector in Claude and ChatGPT.
+
+## Error wording
+
+The MCP library's own replies (input validation errors, unrecognized keys, type errors and the argument limit) are left as the library writes them.

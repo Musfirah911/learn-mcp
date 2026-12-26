@@ -191,9 +191,9 @@ describe("company settings", () => {
   });
 
   it.each([
-    [{}, /at least one of currency/],
-    [{ currency: "US" }, /three-letter ISO 4217/],
-    [{ currency: "ZZZ" }, /isn't a known ISO 4217/],
+    [{}, /Say what to change: the currency/],
+    [{ currency: "US" }, /three-letter code/],
+    [{ currency: "ZZZ" }, /currency code isn't known/],
     [{ fiscal_year_start_month: 13 }, /from 1 \(January\) to 12/],
     [{ fiscal_year_start_month: 2.5 }, /whole number/],
     [{ sales_threshold: -1 }, /can't be negative/],

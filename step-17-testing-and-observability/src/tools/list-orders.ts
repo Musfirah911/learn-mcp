@@ -33,9 +33,9 @@ const inputSchema = z.strictObject({
   // A cursor is base64url text the server made, so any other character means it was typed or tampered with.
   cursor: z
     .string()
-    .min(1, { error: "cursor can't be empty. Leave it out for the first page." })
-    .max(400, { error: "cursor is too long. Use the nextCursor from the previous call exactly as it was given." })
-    .regex(/^[A-Za-z0-9_-]+={0,2}$/, { error: "cursor isn't one this server gave out. Use the nextCursor from the previous call exactly as it was given." })
+    .min(1, { error: "The page marker is empty. Call list_orders without one to get the first page." })
+    .max(400, { error: "That page marker isn't one Stockroom gave out. Use the one from the last list_orders reply exactly." })
+    .regex(/^[A-Za-z0-9_-]+={0,2}$/, { error: "That page marker isn't one Stockroom gave out. Use the one from the last list_orders reply exactly." })
     .optional()
     .describe("To get the next page, the nextCursor from the previous call, with the same filters. Leave it out for the first page."),
 });
@@ -88,13 +88,13 @@ export function registerListOrders(server: McpServer, env: Env): void {
     },
     async ({ from, to, customer, product, limit, cursor }, tenant) => {
       if (from && to && from > to) {
-        return toolError(`The date range is backwards: from ${from} is after to ${to}. Swap them and try again.`);
+        return toolError(`The date range is backwards: the start date ${from} is after the end date ${to}. Swap them and try again.`);
       }
       const after = cursor === undefined ? null : decodeCursor(cursor, tenant);
       // The same answer for a cursor that is broken and one made for another
       // company or user, so the reply can't reveal whose a cursor was.
       if (cursor !== undefined && after === null) {
-        return toolError("That cursor isn't valid. Call list_orders again without a cursor to start from the first page.");
+        return toolError("That page marker isn't valid. Call list_orders again without it to start from the first page.");
       }
 
       const filters = { from: from ?? null, to: to ?? null, customer: customer ?? null, product: product ?? null };

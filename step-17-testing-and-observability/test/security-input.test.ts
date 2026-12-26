@@ -145,8 +145,8 @@ describe("bad values are refused in plain words, and nothing is written", () => 
   const cases: Case[] = [
     // create_order
     { tool: "create_order", why: "a customer name that is too long", args: { customer: longName, items: [goodItem] }, says: /customer is at most 200 characters/ },
-    { tool: "create_order", why: "a control character in the customer", args: { customer: "Al\u0000Noor", items: [goodItem] }, says: /control or invisible characters/ },
-    { tool: "create_order", why: "an invisible character in a product", args: { customer: AL_NOOR, items: [{ product: "Drill\u200B", quantity: 1 }] }, says: /control or invisible characters/ },
+    { tool: "create_order", why: "a control character in the customer", args: { customer: "Al\u0000Noor", items: [goodItem] }, says: /hidden characters/ },
+    { tool: "create_order", why: "an invisible character in a product", args: { customer: AL_NOOR, items: [{ product: "Drill\u200B", quantity: 1 }] }, says: /hidden characters/ },
     { tool: "create_order", why: "no items", args: { customer: AL_NOOR, items: [] }, says: /at least one item/ },
     { tool: "create_order", why: "too many items", args: { customer: AL_NOOR, items: Array.from({ length: 21 }, (_, i) => ({ product: `P${i}`, quantity: 1 })) }, says: /at most 20 items/ },
     { tool: "create_order", why: "a quantity out of range", args: { customer: AL_NOOR, items: [{ ...goodItem, quantity: 10_001 }] }, says: /at most 10000/ },
@@ -158,10 +158,10 @@ describe("bad values are refused in plain words, and nothing is written", () => 
     { tool: "create_order", why: "an extra key (a company the model made up)", args: { customer: AL_NOOR, items: [goodItem], org_id: "org_demo" }, says: /unrecognized key/i },
     // list_orders
     { tool: "list_orders", why: "a filter that is too long", args: { customer: "a".repeat(101) }, says: /customer is at most 100 characters/ },
-    { tool: "list_orders", why: "a filter with a control character", args: { product: "drill\u0007" }, says: /control or invisible characters/ },
+    { tool: "list_orders", why: "a filter with a control character", args: { product: "drill\u0007" }, says: /hidden characters/ },
     { tool: "list_orders", why: "a page size out of range", args: { limit: 0 }, says: /limit/i },
-    { tool: "list_orders", why: "a cursor that isn't one", args: { cursor: "not a cursor!" }, says: /cursor/i },
-    { tool: "list_orders", why: "a cursor that is far too long", args: { cursor: "A".repeat(401) }, says: /cursor/i },
+    { tool: "list_orders", why: "a cursor that isn't one", args: { cursor: "not a cursor!" }, says: /page marker isn't one Stockroom gave out/ },
+    { tool: "list_orders", why: "a cursor that is far too long", args: { cursor: "A".repeat(401) }, says: /page marker isn't one Stockroom gave out/ },
     { tool: "list_orders", why: "a date range outside the accepted years", args: { from: "0001-01-01" }, says: /between 2000-01-01 and 2100-12-31/ },
     // get_sales_summary
     { tool: "get_sales_summary", why: "a group that isn't offered", args: { group_by: "everything" }, says: /group_by/i },
@@ -171,15 +171,15 @@ describe("bad values are refused in plain words, and nothing is written", () => 
     { tool: "find_products", why: "a query that is too long", args: { query: "a".repeat(201) }, says: /query is at most 200 characters/ },
     { tool: "find_products", why: "a limit out of range", args: { query: "something for cutting", limit: 11 }, says: /limit/i },
     { tool: "search_sales_policy", why: "a question that is too long", args: { question: "a".repeat(501) }, says: /question is at most 500 characters/ },
-    { tool: "search_sales_policy", why: "a question with a hidden character", args: { question: "what is the discount\u202Efor drills" }, says: /control or invisible characters/ },
+    { tool: "search_sales_policy", why: "a question with a hidden character", args: { question: "what is the discount\u202Efor drills" }, says: /hidden characters/ },
     // add_policy_document
     { tool: "add_policy_document", why: "a document name with capitals and punctuation", args: { document: "Bad Name!", text: "A rule." }, says: /document/i },
     { tool: "add_policy_document", why: "text far over the limit", args: { document: "discounts", text: "x".repeat(40_001) }, says: /at most 40000 characters/ },
-    { tool: "add_policy_document", why: "text with a control character", args: { document: "discounts", text: "A rule.\u0000" }, says: /control or invisible characters/ },
+    { tool: "add_policy_document", why: "text with a control character", args: { document: "discounts", text: "A rule.\u0000" }, says: /hidden characters/ },
     // update_company_playbook
     { tool: "update_company_playbook", why: "a target a numeric(14,2) column can't hold", args: { monthly_revenue_target: 1e12 }, says: /monthly_revenue_target/i },
     { tool: "update_company_playbook", why: "a target with fractions of a cent", args: { monthly_revenue_target: 100.001 }, says: /monthly_revenue_target/i },
-    { tool: "update_company_playbook", why: "terms with a control character", args: { product_terms: "Net 30\u0000" }, says: /control or invisible|product_terms/i },
+    { tool: "update_company_playbook", why: "terms with a control character", args: { product_terms: "Net 30\u0000" }, says: /product terms can't contain hidden characters/ },
     // update_company_settings
     { tool: "update_company_settings", why: "a month that doesn't exist", args: { fiscal_year_start_month: 13 }, says: /fiscal_year_start_month|month/i },
     { tool: "update_company_settings", why: "a threshold far too large", args: { sales_threshold: 1e12 }, says: /sales_threshold|threshold/i },
@@ -188,7 +188,7 @@ describe("bad values are refused in plain words, and nothing is written", () => 
     { tool: "start_sales_report", why: "a year that is text", args: { year: "last year" }, says: /year/i },
     { tool: "approve_report", why: "a report id that isn't an id", args: { report_id: "not-a-uuid" }, says: /report we recognise/ },
     { tool: "cancel_sales_report", why: "a report id that isn't an id", args: { report_id: "1; DROP TABLE orders" }, says: /report we recognise/ },
-    { tool: "get_import_status", why: "an import id that isn't an id", args: { import_id: "nope" }, says: /import_id must be the ID/ },
+    { tool: "get_import_status", why: "an import id that isn't an id", args: { import_id: "nope" }, says: /import ID we recognise/ },
     // members
     { tool: "invite_member", why: "an email that isn't one", args: { email: "not an email", role: "member" }, says: /email must be an email address/ },
     { tool: "remove_member", why: "an email that is far too long", args: { email: `${"a".repeat(250)}@example.com` }, says: /at most 254 characters/ },
@@ -335,12 +335,12 @@ describe("a CSV over any limit is refused, and nothing is imported", () => {
   const row = (n: number, product = DRILL) => `IMP-LIM-${String(n).padStart(4, "0")},2024-03-05,${AL_NOOR},${product},1,80.00`;
 
   const cases: { why: string; body: () => string; says: RegExp }[] = [
-    { why: "more rows than the limit", body: () => csv(...Array.from({ length: MAX_ROWS + 1 }, (_, i) => row(i + 1))), says: new RegExp(`limit is ${MAX_ROWS}`) },
+    { why: "more rows than the limit", body: () => csv(...Array.from({ length: MAX_ROWS + 1 }, (_, i) => row(i + 1))), says: new RegExp(`takes up to ${MAX_ROWS}`) },
     { why: "a cell longer than the limit", body: () => csv(row(1, "p".repeat(MAX_CELL + 1))), says: /Row 1/ },
-    { why: "a control character in a cell", body: () => csv(row(1, "Cordless\u0007Drill")), says: /control character or invisible character/ },
-    { why: "an invisible character in an order number", body: () => csv(`IMP-\u200B1,2024-03-05,${AL_NOOR},${DRILL},1,80.00`), says: /invisible character/ },
-    { why: "bytes over the limit", body: () => csv(...Array.from({ length: 400 }, (_, i) => row(i + 1, `${DRILL} ${"p".repeat(190)}`))), says: new RegExp(`${MAX_CSV_BYTES}`) },
-    { why: "a header that isn't the header", body: () => `order_no,price\nIMP-1,1`, says: /header/i },
+    { why: "a control character in a cell", body: () => csv(row(1, "Cordless\u0007Drill")), says: /line break or a hidden character/ },
+    { why: "an invisible character in an order number", body: () => csv(`IMP-\u200B1,2024-03-05,${AL_NOOR},${DRILL},1,80.00`), says: /hidden character in a value/ },
+    { why: "bytes over the limit", body: () => csv(...Array.from({ length: 400 }, (_, i) => row(i + 1, `${DRILL} ${"p".repeat(190)}`))), says: /limit is about 64 KB/ },
+    { why: "a header that isn't the header", body: () => `order_no,price\nIMP-1,1`, says: /first line of the file must be exactly these column names/ },
   ];
 
   it.each(cases)("refuses $why", async ({ body, says }) => {

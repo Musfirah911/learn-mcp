@@ -128,7 +128,7 @@ describe("the sales tools only see the caller's company", () => {
   it("won't compare designs for Bob using anyone else's spreadsheet", async () => {
     const result = await callAs(bob, "compare_designs", { question: "customers_by_city" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toMatch(/no copy of the old flat spreadsheet/);
+    expect(result.content[0]?.text).toMatch(/no copy of the old spreadsheet/);
   });
 
   it("refuses a company ID the model slips into the arguments", async () => {

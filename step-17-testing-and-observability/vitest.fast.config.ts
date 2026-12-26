@@ -18,6 +18,7 @@ export default defineConfig(async () => {
         "test/tenancy/helpers.test.ts",
         "test/tenancy/tool-coverage.test.ts",
         "test/user-state.test.ts",
+        "test/widget-errors.test.ts",
       ],
       setupFiles: ["./test/setup-d1.ts"],
       testTimeout: 30_000,

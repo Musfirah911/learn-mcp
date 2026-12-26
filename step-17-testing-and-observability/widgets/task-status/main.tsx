@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStockroomApp } from "../shared/useStockroomApp.ts";
 import { type ReportStarted, type ReportStatusResult, type ReportSummary, textOf } from "../shared/types.ts";
+import { connectFailed } from "../shared/errors.ts";
 import "../shared/theme.css";
 import "./styles.css";
 
@@ -181,7 +182,7 @@ function TaskStatus() {
     ? { paddingTop: inset.top + 12, paddingRight: inset.right + 12, paddingBottom: inset.bottom + 12, paddingLeft: inset.left + 12 }
     : undefined;
 
-  if (connectError) return <main className="wrap" style={style}><p role="alert">Could not connect: {connectError.message}</p></main>;
+  if (connectError) return <main className="wrap" style={style}><p role="alert">{connectFailed}</p></main>;
   if (error && !reportId) return <main className="wrap" style={style}><p role="alert" className="error">{error}</p></main>;
   if (note) return <main className="wrap" style={style}><p className="muted">{note}</p></main>;
 

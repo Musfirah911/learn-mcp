@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStockroomApp } from "../shared/useStockroomApp.ts";
-import { type SalesSummaryResult, textOf } from "../shared/types.ts";
+import { type SalesSummaryResult } from "../shared/types.ts";
+import { VIEW_FAILED, connectFailed, logFailure, shownReason } from "../shared/errors.ts";
 import "../shared/theme.css";
 import "./styles.css";
 
@@ -61,7 +62,7 @@ function SalesChart() {
       const next = readSummary(result);
       setError(null);
       setData(next);
-      setFallback(next ? null : textOf(result) || "No sales to show.");
+      setFallback(next ? null : shownReason("sales-chart", result, "No sales to show."));
     };
   });
 
@@ -76,11 +77,12 @@ function SalesChart() {
         const next_args = { ...args.current, group_by };
         const result = await app.callServerTool({ name: "get_sales_summary", arguments: next_args });
         const next = readSummary(result);
-        if (!next) return setError(textOf(result) || "Could not load that grouping.");
+        if (!next) return setError(shownReason("sales-chart", result, VIEW_FAILED));
         args.current = next_args;
         setData(next);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load that grouping.");
+        logFailure("sales-chart", e);
+        setError(VIEW_FAILED);
       } finally {
         setBusy(false);
       }
@@ -93,7 +95,7 @@ function SalesChart() {
     ? { paddingTop: inset.top + 12, paddingRight: inset.right + 12, paddingBottom: inset.bottom + 12, paddingLeft: inset.left + 12 }
     : undefined;
 
-  if (connectError) return <main className="wrap" style={style}><p role="alert">Could not connect: {connectError.message}</p></main>;
+  if (connectError) return <main className="wrap" style={style}><p role="alert">{connectFailed}</p></main>;
   if (!data) return <main className="wrap" style={style}><p className="muted">{fallback ?? "Loading sales…"}</p></main>;
 
   return (

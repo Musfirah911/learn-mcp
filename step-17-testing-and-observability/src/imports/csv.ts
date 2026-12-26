@@ -72,14 +72,14 @@ export function parseImportCsv(csv: string): ParsedCsv {
   if (bytes > MAX_CSV_BYTES) {
     return {
       ok: false,
-      error: `The CSV is ${bytes} bytes; the limit is ${MAX_CSV_BYTES}. Split the file and import each part with its own call (each part needs the header).`,
+      error: "The file is too large (the limit is about 64 KB). Split it and import each part separately, with the column names in each.",
     };
   }
 
   // Some spreadsheets put a byte-order mark before the first character.
   const records = parseRecords(csv.replace(/^﻿/, ""));
   if ("error" in records) {
-    return { ok: false, error: `The CSV can't be read: ${records.error}. Check the double quotes and send it again.` };
+    return { ok: false, error: `The file can't be read: ${records.error}. Check the double quotes and send it again.` };
   }
 
   const [header, ...data] = records;
@@ -87,16 +87,16 @@ export function parseImportCsv(csv: string): ParsedCsv {
   if (found !== HEADER) {
     return {
       ok: false,
-      error: `The CSV's first line must be exactly this header: ${HEADER}. ${found ? `It was: ${found.slice(0, 200)}.` : "The CSV is empty."} Rename or reorder the columns and send it again.`,
+      error: `The first line of the file must be exactly these column names: ${HEADER}. ${found ? `It was: ${found.slice(0, 200)}.` : "The file is empty."} Rename or reorder them and send it again.`,
     };
   }
   if (data.length === 0) {
-    return { ok: false, error: "The CSV has a header but no rows. Add at least one order line under it." };
+    return { ok: false, error: "The file has column names but no orders. Add at least one order line under them." };
   }
   if (data.length > MAX_ROWS) {
     return {
       ok: false,
-      error: `The CSV has ${data.length} rows; the limit is ${MAX_ROWS} per import. Split the file and import each part with its own call (each part needs the header).`,
+      error: `The file has ${data.length} rows, and one import takes up to ${MAX_ROWS}. Split it and import each part separately, with the column names in each.`,
     };
   }
 
@@ -118,14 +118,14 @@ export function parseImportCsv(csv: string): ParsedCsv {
       string,
     ];
     if (cells.some((c) => c.trim().length > MAX_CELL)) {
-      return { ok: false, error: `Row ${rowNo} has a value longer than ${MAX_CELL} characters. Shorten it and send the CSV again. Nothing was imported.` };
+      return { ok: false, error: `Row ${rowNo} has a value longer than ${MAX_CELL} characters. Shorten it and send the file again. Nothing was imported.` };
     }
     // No value here is ever more than one line of plain text. A line break inside quotes, a NUL byte or an
     // invisible character is not a mistake worth importing: it is how text is made to look like something else.
     if (cells.some((c) => !isVisibleText(c.trim()))) {
       return {
         ok: false,
-        error: `Row ${rowNo} has a value with a line break, control character or invisible character in it. Remove it and send the CSV again. Nothing was imported.`,
+        error: `Row ${rowNo} has a line break or a hidden character in a value. Remove it and send the file again. Nothing was imported.`,
       };
     }
     rows.push({ rowNo, orderNo, orderDate, customerEmail, product, quantity, unitPrice });

@@ -58,7 +58,7 @@ export const TASK_NOT_FOUND =
 
 /** Asked of a client that calls a task method without saying it supports tasks. */
 export const TASKS_NOT_DECLARED =
-  "This app didn't say it can follow background tasks, so there is nothing to check here. Use the report status check instead.";
+  "This app can't follow long-running jobs, so there is nothing to show here. Use get_report_status instead.";
 
 const DeclaredCapabilities = z.looseObject({
   [CLIENT_CAPABILITIES_META_KEY]: z.looseObject({ extensions: z.record(z.string(), z.unknown()).optional() }).optional(),

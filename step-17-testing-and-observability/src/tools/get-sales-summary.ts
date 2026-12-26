@@ -66,7 +66,7 @@ export function registerGetSalesSummary(server: McpServer, env: Env): void {
     },
     async ({ group_by, from, to, limit }, tenant) => {
       if (from && to && from > to) {
-        return toolError(`The date range is backwards: from ${from} is after to ${to}. Swap them and try again.`);
+        return toolError(`The date range is backwards: the start date ${from} is after the end date ${to}. Swap them and try again.`);
       }
       const period = { from: from ?? null, to: to ?? null };
 

@@ -69,7 +69,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
       const today = todayUtc();
       const orderDate = order_date ?? today;
       if (orderDate > today) {
-        return toolError(`Nothing was submitted: order_date ${orderDate} is in the future. Use today (${today}) or an earlier date.`);
+        return toolError(`Nothing was submitted: the order date ${orderDate} is in the future. Use today (${today}) or an earlier date.`);
       }
 
       const state = userState(tenant);
@@ -91,7 +91,7 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
           return toolError("This draft is being submitted right now. Wait a moment and call view_draft: if the draft is gone, it went through.");
         case "uncertain":
           return toolError(
-            "An earlier submit of this draft didn't report back, so the order may already exist. " +
+            "An earlier try at sending this draft got no answer, so the order may already exist. " +
               "Check list_orders first. If it's there, call clear_draft. If not, call clear_draft and rebuild the draft with add_to_draft.",
           );
         case "started":

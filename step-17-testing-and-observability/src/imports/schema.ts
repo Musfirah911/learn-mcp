@@ -76,7 +76,7 @@ export const ValidRowSchema = z.object({
     .string()
     .min(1, { error: "order_no is empty." })
     .max(50, { error: "order_no is longer than 50 characters." })
-    .refine(isVisibleText, { error: "order_no has a control or invisible character in it." }),
+    .refine(isVisibleText, { error: "order_no has a hidden character in it." }),
   orderDate: z.iso
     .date({ error: "order_date must be a date written YYYY-MM-DD." })
     // Only the lower bound: a date in the future already gets its own, clearer reason in rows.ts.
