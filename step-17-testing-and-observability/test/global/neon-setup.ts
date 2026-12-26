@@ -8,6 +8,10 @@
 //      connection strings to the tests (test/setup.ts points the Worker's
 //      HYPERDRIVE binding at the connector's),
 //   4. deletes the branch when the run ends.
+//
+// With TEST_POSTGRES_URL set (CI), steps 1 and 4 make and drop two databases on a local Postgres instead
+// (local-database.ts). Everything between is the same. There is no third choice: with no database the run
+// fails, it never skips a test.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -22,32 +26,28 @@ import {
   createTestDatabase,
   deleteTestBranch,
 } from "./neon-branch.ts";
+import { type LocalDatabases, createLocalDatabases } from "./local-database.ts";
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const root = project.config.root;
-  const config = readConfig(join(root, ".env"));
-
   // Source files the security tests read as text (the Workers runtime can't read files). Read first, so a missing
   // file fails the run before a Neon branch is made.
   const widgetSources = readSources(join(root, "widgets"));
   const hyperdriveScript = readFileSync(join(root, "make-hyperdrive.mjs"), "utf8");
 
-  const branch = await createTestBranch(config);
-  console.log(`Test database: Neon branch ${branch.branchName}`);
+  const database = await makeDatabases(root);
 
   const migrationsDir = join(root, "db", "migrations");
   let connectorUrl: string;
-  let enterpriseOwnerUrl: string;
   try {
-    // The shared tier's database, then a second one in the same branch that
-    // stands in for an enterprise company's own database. Both get the same
-    // migrations, exactly as `npm run neon:migrate:all` does.
-    await migrate(branch.connectionUri, migrationsDir);
-    enterpriseOwnerUrl = await createTestDatabase(config, branch.branchId, TEST_ENTERPRISE_DATABASE);
-    await migrate(enterpriseOwnerUrl, migrationsDir);
-    connectorUrl = await connectorConnectionString(branch.connectionUri);
+    // The shared tier's database, then a second one that stands in for an
+    // enterprise company's own database. Both get the same migrations,
+    // exactly as `npm run neon:migrate:all` does.
+    await migrate(database.ownerUrl, migrationsDir);
+    await migrate(database.enterpriseOwnerUrl, migrationsDir);
+    connectorUrl = await connectorConnectionString(database.ownerUrl);
   } catch (error) {
-    await deleteTestBranch(config, branch.branchId).catch(() => {});
+    await database.remove().catch(() => {});
     throw error;
   }
 
@@ -57,21 +57,44 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // even with broken policies. The owner string is only for planting test
   // rows, checking the migrations, and the bypass query check.
   project.provide("connectorDatabaseUrl", connectorUrl);
-  project.provide("ownerDatabaseUrl", branch.connectionUri);
+  project.provide("ownerDatabaseUrl", database.ownerUrl);
   // Roles belong to the branch, so the connector's password works in both
   // databases; only the database name in the string differs.
   project.provide("enterpriseConnectorDatabaseUrl", withDatabase(connectorUrl, TEST_ENTERPRISE_DATABASE));
-  project.provide("enterpriseOwnerDatabaseUrl", enterpriseOwnerUrl);
+  project.provide("enterpriseOwnerDatabaseUrl", database.enterpriseOwnerUrl);
   // The Workers runtime can't read the files itself, so pass their names on.
   project.provide("migrationFiles", (await readMigrations(migrationsDir)).map((m) => m.file));
   project.provide("widgetSources", widgetSources);
   project.provide("hyperdriveScript", hyperdriveScript);
 
   // Vitest calls this when the run ends, whether the tests passed or failed.
-  return async () => {
+  return () => database.remove();
+}
+
+/** This run's two empty databases, as their owner, and how to remove them afterwards. */
+async function makeDatabases(root: string): Promise<LocalDatabases> {
+  const localUrl = process.env.TEST_POSTGRES_URL;
+  if (localUrl) {
+    console.log("Test database: local Postgres (TEST_POSTGRES_URL)");
+    return createLocalDatabases(localUrl);
+  }
+  // CI holds no Neon key on purpose, so a missing local database is a broken job, not a reason to look elsewhere.
+  if (process.env.CI) throw new Error("In CI the tests need TEST_POSTGRES_URL, a Postgres started by the job. It isn't set.");
+
+  const config = readConfig(join(root, ".env"));
+  const branch = await createTestBranch(config);
+  console.log(`Test database: Neon branch ${branch.branchName}`);
+  const remove = async () => {
     await deleteTestBranch(config, branch.branchId);
     console.log(`Deleted Neon branch ${branch.branchName}`);
   };
+  try {
+    const enterpriseOwnerUrl = await createTestDatabase(config, branch.branchId, TEST_ENTERPRISE_DATABASE);
+    return { ownerUrl: branch.connectionUri, enterpriseOwnerUrl, remove };
+  } catch (error) {
+    await remove().catch(() => {});
+    throw error;
+  }
 }
 
 /** Every .ts and .tsx file under the widgets folder (not the built dist), as relative path to text. */

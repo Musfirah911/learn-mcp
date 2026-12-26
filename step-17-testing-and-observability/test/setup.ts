@@ -1,17 +1,11 @@
-import { applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { inject } from "vitest";
+import "./setup-d1";
 
-// Each test file gets its own empty D1 database. Create Better Auth's tables in
-// it from the same migrations that `npm run db:migrate:local` applies.
-// applyD1Migrations skips migrations that already ran, so this is safe to repeat.
 const testEnv = env as unknown as {
-  AUTH_DB: D1Database;
-  TEST_MIGRATIONS: D1Migration[];
   HYPERDRIVE: { connectionString: string };
   HYPERDRIVE_ENTERPRISE_1?: { connectionString: string };
 };
-await applyD1Migrations(testEnv.AUTH_DB, testEnv.TEST_MIGRATIONS);
 
 // Point the Worker's HYPERDRIVE binding at this test run's own Neon database,
 // as stockroom_connector, the same least-privilege role the deployed Worker

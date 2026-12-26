@@ -2,6 +2,9 @@ name: CI
 on:
   push:
   pull_request:
+# No job here writes to the repository or deploys.
+permissions:
+  contents: read
 jobs:
   step-08:
     runs-on: ubuntu-latest
@@ -21,4 +24,57 @@ jobs:
       - run: npm run typecheck
       # Test embedder only: no secrets, no Neon. Fails if found-in-the-top-three
       # or correct abstentions drop below the floors in evals/retrieval.json.
+      - run: npm run eval:retrieval:ci
+
+  step-17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    # A throwaway Postgres for this run only: the same major version as the Neon test project, with pgvector.
+    # No Neon key and no secrets. The passwords below protect nothing that outlives the job.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: ci-only-superuser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      # The roles Neon has, so row-level security is tested as on Neon. The app itself connects as
+      # stockroom_connector, which the migrations create: never as the superuser or a table's owner.
+      - name: Create the database roles
+        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v owner_password=ci-only-owner -f test/global/local-roles.sql
+        env:
+          PGPASSWORD: ci-only-superuser
+      # .dev.vars is git-ignored; typecheck needs its keys to build the Env type. The tests bring their own values.
+      - name: Typecheck
+        run: |
+          cp .dev.vars.example .dev.vars
+          npm run build:widgets
+          npm run typecheck
+          rm .dev.vars
+      # The full suite, cross-tenant tests included.
+      - name: Test
+        run: npm test -- --reporter=default --reporter=json --outputFile.json=test-results.json
+        env:
+          TEST_POSTGRES_URL: postgresql://neondb_owner:ci-only-owner@127.0.0.1:5432/postgres
+      - name: Fail if any test was skipped
+        run: >-
+          node -e 'const r = require("./test-results.json");
+          console.log(r.numTotalTests + " tests, " + r.numPendingTests + " skipped, " + r.numTodoTests + " todo");
+          if (!r.numTotalTests || r.numPendingTests || r.numTodoTests) process.exit(1)'
       - run: npm run eval:retrieval:ci
