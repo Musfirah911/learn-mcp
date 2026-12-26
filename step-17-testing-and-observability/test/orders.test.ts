@@ -132,7 +132,7 @@ describe("list_orders", () => {
   it("gives recoverable errors for a bad cursor and a backwards date range", async () => {
     const badCursor = await list({ cursor: "not-a-cursor" });
     expect(badCursor.isError).toBe(true);
-    expect(badCursor.content[0]!.text).toMatch(/without a cursor/);
+    expect(badCursor.content[0]!.text).toMatch(/without it to start from the first page/);
 
     const backwards = await list({ from: "2025-06-01", to: "2025-01-01" });
     expect(backwards.isError).toBe(true);
