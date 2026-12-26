@@ -17,6 +17,8 @@
     "./eval-retrieval.ts",
     "./eval-products.ts",
     "../evals/score.ts",
+    "../evals/check.ts",
+    "../evals/run.ts",
     "../src/search/test-embedder.ts",
     "../src/search/thresholds.ts",
     "../src/search/split.ts",

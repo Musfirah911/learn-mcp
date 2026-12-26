@@ -41,7 +41,7 @@ export function registerDescribeSchema(server: McpServer, env: Env): void {
       title: "Describe the sales database",
       description:
         "Describes the sales database: each table, what a row in it means, its columns and types, its primary, unique and foreign keys, and how many rows the user's company has. " +
-        "Use it when the user asks how the data is organized, what a table or column holds, how tables relate, or why the design is normalized, and before explaining an answer in terms of tables. " +
+        "Use it only when the user asks how the data is organized, what a table or column holds, how tables relate, or why the design is normalized. " +
         "It returns structure, not sales figures: for those use answer_business_question.",
       inputSchema,
       outputSchema,

@@ -16,6 +16,7 @@ export function registerAddToDraft(server: McpServer, _env: Env): void {
       title: "Add a product to the draft order",
       description:
         "Adds one product and quantity to the user's draft order, which is kept between messages. " +
+        "Use it while the user is still building an order and may add more; if they gave every detail and the order is final, use create_order. " +
         "Nothing is saved as an order yet: call submit_draft when the user says the order is complete. " +
         "Adding a product already in the draft adds to its quantity. Pass customer on the first call, or any later call to change it. " +
         "The draft holds at most 20 products and expires after 24 hours without changes.",

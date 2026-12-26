@@ -50,8 +50,8 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
       title: "Answer a sales question",
       description:
         "Answers one of ten fixed questions about the user's company's sales, from the normalized sales database. " +
-        "Use it whenever the user asks about revenue, products, customers, orders, cities or prices, and pick the question that fits; " +
-        "call it more than once to combine answers. The questions: " +
+        "Use it for questions about categories, cities, the largest or average orders, price changes and unsold products, and pick the question that fits; " +
+        "call it more than once to combine answers. For totals by month, product or customer, including the top ones, use get_sales_summary. The questions: " +
         questionList +
         ". Optionally narrow to one year, and for rankings choose how many rows. " +
         "It can't run other queries: if no question fits, say which of these come closest. " +

@@ -72,7 +72,7 @@ export function registerListOrders(server: McpServer, env: Env): void {
         "number of lines and total. Filter by a date range, part of a customer's name or email, or part of a product name. " +
         "Every reply also gives how many orders match in all and their total value, so don't page through everything just to count. " +
         "If nextCursor is not null, call again with it (and the same filters) for the next page; only do that if the user wants more. " +
-        "Pick this when the user wants to SEE or look up orders: \"show me recent orders\", \"orders from Al-Noor\", \"what did we sell last week\". " +
+        "Pick this when the user wants to SEE or look up orders: \"show me recent orders\", \"orders from Al-Noor\". " +
         "For totals by month, product or customer use get_sales_summary; for rankings and other fixed questions use answer_business_question.",
       inputSchema,
       outputSchema,

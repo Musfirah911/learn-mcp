@@ -18,3 +18,6 @@ BETTER_AUTH_URL=http://localhost:8787
 # There is no DATABASE_URL any more: the Worker reaches Neon through its
 # HYPERDRIVE binding. For `npm run dev`, the binding's local connection string
 # goes in .env (see .env.example), because Wrangler doesn't read it from here.
+
+# For `npm run evals` only (the Worker never reads it). Leave it empty if you have no API credits.
+ANTHROPIC_API_KEY=

@@ -118,6 +118,7 @@ export function registerCreateOrder(server: McpServer, env: Env): void {
       title: "Create an order",
       description:
         "Records a new sales order for the user's company: one customer and 1 to 20 products with quantities. " +
+        "Use it when the user has given the customer, every product and quantity, and the order is final. " +
         "Each line is charged the product's current catalog price; prices can't be set here. " +
         "The order number (SO-YYYY-NNNN) is assigned automatically. " +
         "This saves a real order and each call creates another one, so confirm the customer, products and quantities with the user first, " +

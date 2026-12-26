@@ -50,7 +50,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
     {
       title: "Check a sales report",
       description:
-        "Reports where a sales report started with start_sales_report is: still being built (and at which step), built and waiting for an admin's approval, " +
+        "Reports where a sales report started with generate_sales_report or start_sales_report is: still being built (and at which step), built and waiting for an admin's approval, " +
         "published, or stopped (cancelled, refused, failed or expired) with the reason. Once the figures exist it includes them: the totals, each month, " +
         "and the top products and customers. Figures shown while the state is awaiting_approval are not published yet. " +
         "Give the report_id, or leave it out for the user's most recent report. It shows reports in the user's own company only. " +

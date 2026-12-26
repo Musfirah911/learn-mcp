@@ -40,7 +40,7 @@ export function registerFindProducts(server: McpServer, env: Env): void {
       description:
         "Finds products in the user's own company's catalog by what they do, not by their exact name, by comparing the request " +
         "with each product's description. Use it when the user describes a need (\"something for cutting metal\"). " +
-        "For an exact name or order history use list_orders. Name the products you recommend, with their price, " +
+        "To see past orders that include a product, use list_orders. Name the products you recommend, with their price, " +
         "and only recommend products this tool returned. If abstained is true, say nothing matched.",
       inputSchema,
       outputSchema,

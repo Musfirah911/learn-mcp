@@ -28,7 +28,7 @@ export function registerOpenOrderForm(server: McpServer, env: Env): void {
         "Pick this when the user wants to place, enter, add or record a new order and hasn't named every customer, product and quantity: \"I need to enter an order\", \"new order for a customer\". " +
         "To look at existing orders use list_orders (a table); for sales totals use get_sales_summary (a chart). " +
         "Opening the form saves nothing: the order is created only when the user submits it. " +
-        "If the user has already given the customer, products and quantities, confirm them and call create_order instead.",
+        "If the user has given the customer, every product and quantity and the order is final, confirm them and call create_order instead; if they are still adding items, use add_to_draft.",
       inputSchema: z.strictObject({}),
       outputSchema,
       ui: { resourceUri: ORDER_FORM_URI },

@@ -10,6 +10,7 @@ export default defineConfig(async () => {
     test: {
       include: [
         "test/cimd-fetch.test.ts",
+        "test/eval-cases.test.ts",
         "test/events-webhook.test.ts",
         "test/search/embed.test.ts",
         "test/search/split.test.ts",

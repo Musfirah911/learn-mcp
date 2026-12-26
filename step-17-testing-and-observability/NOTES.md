@@ -12,3 +12,7 @@
 ## Error wording
 
 The MCP library's own replies (input validation errors, unrecognized keys, type errors and the argument limit) are left as the library writes them.
+
+## Evals
+
+I have no Claude API credits, so the automated run (`npm run evals`) is written but has not been run against the API. A complete manual pass of all 30 prompts in Claude and in ChatGPT replaces it (`evals/results-claude.md`, `evals/results-chatgpt.md`). Only the free check, `npm run evals -- --dry-run`, has been run.
