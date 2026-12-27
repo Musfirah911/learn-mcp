@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { MAX_PENDING_INVITATIONS, inviteMember } from "../company/members";
-import { confirmationTokenField } from "../confirm/gate";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
 
@@ -15,7 +14,6 @@ const inputSchema = z.strictObject({
     .enum(["member", "admin"], { error: 'role must be "member" or "admin".' })
     .default("member")
     .describe("member (the default) can use the company's data; admin can also manage settings and members."),
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({

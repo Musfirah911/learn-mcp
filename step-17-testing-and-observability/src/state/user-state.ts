@@ -46,6 +46,25 @@ export const RATE_WINDOW_MS = 60_000;
 
 export type SubmittedOrder = { orderNo: string; orderId: string; at: number };
 
+/** How long a request on the approval page stays open, a yes stays usable, and a no stays a no. */
+export const APPROVAL_TTL_MS = 5 * 60_000;
+/** An expired request is kept this much longer, only so the person can be told it expired. */
+const APPROVAL_KEEP_MS = 60 * 60_000;
+
+/** What the person is asked on the approval page (src/confirm/page.ts). */
+export type ApprovalRequest = {
+  /** The digest of the tool and its checked arguments (src/confirm/gate.ts): one open request for each. */
+  request: string;
+  tool: string;
+  access: string;
+  /** Exactly what the page shows. A yes covers this text and no other. */
+  summary: string;
+  details: string | null;
+  /** The request that asked, so the person's answer can be found next to it in the logs. */
+  requestId: string;
+};
+export type Approval = ApprovalRequest & { id: string; status: "pending" | "approved" | "declined"; expired: boolean };
+
 /** What submit_draft should do next. See beginSubmit. */
 export type BeginSubmit =
   | { state: "started"; draft: Draft & { customer: string } }
@@ -101,6 +120,18 @@ export class UserState extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS window_calls_bucket ON window_calls (bucket, expires_at);
         -- One row per confirmation already used (src/confirm/gate.ts): a sealed confirmation works once.
         CREATE TABLE IF NOT EXISTS used_confirmations (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+        -- One row per request waiting for, or holding, a person's answer on the approval page.
+        CREATE TABLE IF NOT EXISTS approvals (
+          id TEXT PRIMARY KEY,
+          request TEXT NOT NULL UNIQUE,
+          tool TEXT NOT NULL,
+          access TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          details TEXT,
+          request_id TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined')),
+          expires_at INTEGER NOT NULL
+        );
         -- One row per submitted draft: the retry guard that replaces a Neon column.
         CREATE TABLE IF NOT EXISTS submissions (
           draft_id TEXT PRIMARY KEY,
@@ -129,6 +160,73 @@ export class UserState extends DurableObject<Env> {
     // So the row is removed when it can no longer matter, even if nothing else wakes this object.
     if (first) await this.scheduleAlarm();
     return first;
+  }
+
+  // ------------------------------------------------------------- approvals
+  // Requests from apps that can't show a form (src/confirm/). An app can open one and spend a yes. Only the approval
+  // page calls decideApproval, for the signed-in person.
+
+  private approvalWhere(column: "id" | "request", value: string): Approval | null {
+    const row = this.ctx.storage.sql
+      .exec<{ id: string; request: string; tool: string; access: string; summary: string; details: string | null; request_id: string; status: Approval["status"]; expires_at: number }>(
+        `SELECT * FROM approvals WHERE ${column} = ?`,
+        value,
+      )
+      .toArray()[0];
+    if (!row) return null;
+    const { request_id: requestId, expires_at: expiresAt, ...rest } = row;
+    return { ...rest, requestId, expired: expiresAt <= Date.now() };
+  }
+
+  getApproval(id: string): Approval | null {
+    return this.approvalWhere("id", id);
+  }
+
+  findApproval(request: string): Approval | null {
+    return this.approvalWhere("request", request);
+  }
+
+  /** The ID of an open request that says exactly this: the one already waiting, or a new one in its place. */
+  async openApproval(ask: ApprovalRequest): Promise<string> {
+    const id = this.ctx.storage.transactionSync((): string => {
+      const open = this.findApproval(ask.request);
+      if (open && !open.expired && open.status === "pending" && open.summary === ask.summary && open.details === ask.details) return open.id;
+      const fresh = crypto.randomUUID();
+      this.ctx.storage.sql.exec("DELETE FROM approvals WHERE request = ?", ask.request);
+      this.ctx.storage.sql.exec(
+        "INSERT INTO approvals (id, request, tool, access, summary, details, request_id, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+        fresh, ask.request, ask.tool, ask.access, ask.summary, ask.details, ask.requestId, Date.now() + APPROVAL_TTL_MS,
+      );
+      return fresh;
+    });
+    await this.scheduleAlarm();
+    return id;
+  }
+
+  /**
+   * Records the person's answer. A yes can still be changed to a no until it is used; a no is final. The time
+   * starts again at the answer, so someone who read slowly still has time to go back to the chat.
+   */
+  async decideApproval(id: string, decision: "approved" | "declined"): Promise<{ status: Approval["status"] | null; changed: boolean }> {
+    const result = this.ctx.storage.transactionSync(() => {
+      const open = this.getApproval(id);
+      if (!open || open.expired) return { status: null, changed: false };
+      if (open.status === "declined" || open.status === decision) return { status: open.status, changed: false };
+      this.ctx.storage.sql.exec("UPDATE approvals SET status = ?, expires_at = ? WHERE id = ?", decision, Date.now() + APPROVAL_TTL_MS, id);
+      return { status: decision, changed: true };
+    });
+    await this.scheduleAlarm();
+    return result;
+  }
+
+  /** Uses up a yes: true for one caller only, however many ask at once. */
+  spendApproval(id: string): boolean {
+    return this.ctx.storage.sql.exec("DELETE FROM approvals WHERE id = ? AND status = 'approved' AND expires_at > ?", id, Date.now()).rowsWritten > 0;
+  }
+
+  /** Forgets a request. True for the caller that removed it. */
+  dropApproval(id: string): boolean {
+    return this.ctx.storage.sql.exec("DELETE FROM approvals WHERE id = ?", id).rowsWritten > 0;
   }
 
   /**
@@ -351,6 +449,7 @@ export class UserState extends DurableObject<Env> {
     sql.exec("DELETE FROM submissions WHERE status = 'done' AND at <= ?", now - SUBMISSION_TTL_MS);
     sql.exec("DELETE FROM write_calls WHERE at <= ?", now - RATE_WINDOW_MS);
     sql.exec("DELETE FROM used_confirmations WHERE expires_at <= ?", now);
+    sql.exec("DELETE FROM approvals WHERE expires_at <= ?", now - APPROVAL_KEEP_MS);
     await this.events.onAlarm(now);
     await this.scheduleAlarm();
   }
@@ -443,6 +542,8 @@ export class UserState extends DurableObject<Env> {
     if (oldest !== null) times.push(oldest + SUBMISSION_TTL_MS);
     const spent = sql.exec<{ at: number | null }>("SELECT min(expires_at) AS at FROM used_confirmations").one().at;
     if (spent !== null) times.push(spent);
+    const approval = sql.exec<{ at: number | null }>("SELECT min(expires_at) AS at FROM approvals").one().at;
+    if (approval !== null) times.push(approval + APPROVAL_KEEP_MS);
     if (times.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...times));
   }

@@ -3,7 +3,6 @@ import * as z from "zod";
 import { waitUntil } from "cloudflare:workers";
 import { removeMember } from "../company/members";
 import { errorCode } from "../db/client";
-import { confirmationTokenField } from "../confirm/gate";
 import { dropSubscriber } from "../events/consumer";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
@@ -18,7 +17,6 @@ const inputSchema = z.strictObject({
     .max(254, { error: "email is at most 254 characters." })
     .toLowerCase()
     .describe("The email address of the member to remove, as list_company_members shows it."),
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({

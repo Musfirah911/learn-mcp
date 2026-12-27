@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { userState } from "../state/stub";
 import { registerTenantTool } from "../tenant/tool";
 import { draftResult, draftSchema } from "./draft-shared";
@@ -16,7 +15,7 @@ export function registerClearDraft(server: McpServer, _env: Env): void {
       description:
         "Throws away the user's whole draft order. This can't be undone, so confirm with the user first. " +
         "It does not touch orders already submitted. It is also how to abandon a draft whose submit result is unknown.",
-      inputSchema: z.strictObject({ confirmation_token: confirmationTokenField }),
+      inputSchema: z.strictObject({}),
       outputSchema: draftSchema,
       access: "write",
       confirm: {

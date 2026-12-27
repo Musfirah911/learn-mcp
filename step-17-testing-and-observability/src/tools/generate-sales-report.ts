@@ -1,6 +1,5 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { MAX_REPORT_YEARS, MAX_YEAR, MIN_YEAR, ONLY_AFTER_A_YES, lastFullYear, yearsLabel } from "../reports/schema";
 import { measureReport, startReport } from "../reports/start";
 import { POLL_WHILE_BUILDING_MS, TASK_TTL_MS, clientSupportsTasks } from "../reports/tasks";
@@ -24,9 +23,6 @@ const inputSchema = z.strictObject({
   to_year: year(
     `The last calendar year, for a report over several years, such as 2023 to 2025. Leave it out for a single year. At most ${MAX_REPORT_YEARS} years.`,
   ),
-  // Step 16: a report over several years, for an app that can't follow tasks, is confirmed by the server
-  // (src/confirm/gate.ts) instead of by a flag the model could set itself.
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -83,8 +79,8 @@ function resolveYears(args: Pick<Args, "from_year" | "to_year">):
  *   - any other client gets the step 13 answer: a report_id to check with
  *     get_report_status. A report over several years can't ask mid-run for such
  *     a client, so the server asks before it starts anything, the same way as
- *     for every destructive tool (src/confirm/gate.ts): a form, or a sealed
- *     token to send back.
+ *     for every destructive tool (src/confirm/gate.ts): a form, or the
+ *     approval page.
  */
 export function registerGenerateSalesReport(server: McpServer, env: Env): void {
   registerTenantTool(
@@ -99,7 +95,7 @@ export function registerGenerateSalesReport(server: McpServer, env: Env): void {
         "It returns at once: the report is NOT ready yet. " +
         "If your app follows tasks, the result is a task to follow; for a report over several years the task first asks the user to confirm its size. " +
         "Otherwise it returns a report_id to check with get_report_status, later rather than in a loop; and for a report over several years the server first asks the user " +
-        "to confirm the size (a form, or a result with a confirmation_token to send back in a second call with the same arguments) and starts nothing until they do. " +
+        "to confirm the size (in a form, or on Stockroom's own page) and starts nothing until they do. " +
         "Each call that starts a report starts a new one, so don't call it again for the same years unless the user asks. " +
         ONLY_AFTER_A_YES +
         "If the company has no orders in those years, nothing is started and the error says so.",

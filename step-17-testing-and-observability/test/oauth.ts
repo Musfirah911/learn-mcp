@@ -26,22 +26,18 @@ export const ALL_SCOPES = ["openid", "offline_access", ...RESOURCE_SCOPES].join(
 /** `scope` is the space-separated list the app asks for; the token holds what the user approves. */
 export async function signInWithOAuth(email: string, password = "test-password-123", scope = ALL_SCOPES): Promise<SignedInUser> {
   // 1. Sign up, or sign in if this test file already created the user.
-  let response = await authPost("/sign-up/email", { name: email.split("@")[0], email, password });
-  if (response.status !== 200) response = await authPost("/sign-in/email", { email, password });
-  await expectOk(response, "sign-in");
-  const { user } = (await response.json()) as { user: { id: string } };
-  const cookie = sessionCookie(response);
+  const { userId, cookie } = await openSession(email, password);
 
   // The Worker refuses a company that isn't in the tenants catalog, so put
   // the user's companies in it as shared, as an operator would at onboarding.
   const { results } = await (env as unknown as Env).AUTH_DB
     .prepare(`SELECT "organizationId" FROM "member" WHERE "userId" = ?`)
-    .bind(user.id)
+    .bind(userId)
     .all<{ organizationId: string }>();
   for (const { organizationId } of results) await ensureTenant(organizationId);
 
   // 2. Register a public client (no secret), as an MCP client would.
-  response = await authPost("/oauth2/register", {
+  let response = await authPost("/oauth2/register", {
     client_name: "vitest",
     redirect_uris: [REDIRECT_URI],
     token_endpoint_auth_method: "none",
@@ -98,7 +94,25 @@ export async function signInWithOAuth(email: string, password = "test-password-1
   await expectOk(response, "token exchange");
   const { access_token: accessToken, scope: granted } = (await response.json()) as { access_token: string; scope?: string };
 
-  return { email, userId: user.id, accessToken, scope: granted ?? "" };
+  cookies.set(accessToken, cookie);
+  return { email, userId, accessToken, scope: granted ?? "" };
+}
+
+/** The browser session of the person who connected with a token. An app never has it; the approval page needs it. */
+const cookies = new Map<string, string>();
+export function cookieOf(accessToken: string): string {
+  const cookie = cookies.get(accessToken);
+  if (!cookie) throw new Error("No browser session is known for this token. Sign the user in with signInWithOAuth.");
+  return cookie;
+}
+
+/** Signs someone up, or in if this test file already created them, in a browser: no app, no token, no Postgres. */
+export async function openSession(email: string, password = "test-password-123"): Promise<{ userId: string; cookie: string }> {
+  let response = await authPost("/sign-up/email", { name: email.split("@")[0], email, password });
+  if (response.status !== 200) response = await authPost("/sign-in/email", { email, password });
+  await expectOk(response, "sign-in");
+  const { user } = (await response.json()) as { user: { id: string } };
+  return { userId: user.id, cookie: sessionCookie(response) };
 }
 
 function workerFetch(input: string | URL, init?: RequestInit): Promise<Response> {

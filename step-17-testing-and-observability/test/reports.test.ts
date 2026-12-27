@@ -15,8 +15,9 @@ import {
   readReport,
 } from "../src/reports/store";
 import { asConnector, withOwnerDb } from "./db";
-import { ADMIN_ONLY_TEXT, type ToolResult, callToolAs, orgIdOf } from "./helpers";
-import { type SignedInUser, signInWithOAuth } from "./oauth";
+import { approvalLink, openPage, press } from "./approvals";
+import { ADMIN_ONLY_TEXT, CAN_SHOW_FORMS, type ToolResult, callToolAs, orgIdOf, postRpcRaw } from "./helpers";
+import { type SignedInUser, cookieOf, signInWithOAuth } from "./oauth";
 
 // The year-end sales report: a durable Cloudflare Workflow started, checked and
 // approved through the real tools. The Workflow runs in the Workers runtime
@@ -239,6 +240,38 @@ describe("a report is built from real sales, approved by an admin and published"
         expect(text(again)).toMatch(/already published/);
       },
     );
+  }, 240_000);
+
+  it("approve_report asks the person first, in a form or on the page, and the report's card follows it to published", async () => {
+    await withRun(admin, skipLoads, async ({ reportId, instance }) => {
+      await instance.waitForStepResult({ name: "compute-report" });
+      const args = { report_id: reportId };
+      const approve = async (capabilities = {}, more = {}) =>
+        (await postRpcRaw<ToolResult & { resultType?: string; requestState?: string; inputRequests?: { confirm: { params: { message: string } } } }>(
+          "tools/call", { name: "approve_report", arguments: args, ...more }, "approve_report", approver.accessToken, capabilities,
+        )).body.result!;
+
+      // An app with forms: the form says which report, and a no leaves it waiting.
+      const form = await approve(CAN_SHOW_FORMS);
+      expect(form.resultType).toBe("input_required");
+      expect(form.inputRequests!.confirm.params.message).toMatch(new RegExp(`sales report for ${YEAR}[^]*type PUBLISH`));
+      expect((await approve(CAN_SHOW_FORMS, { requestState: form.requestState, inputResponses: { confirm: { action: "decline" } } })).isError).toBe(true);
+
+      // An app without: the model calling again, on its own, publishes nothing.
+      const link = approvalLink(text(await approve()));
+      expect(link).not.toBeNull();
+      expect((await approve()).isError).toBe(true);
+      // What the report card reads while it waits (it calls get_report_status, never approve_report).
+      expect(await statusOf(admin, reportId)).toMatchObject({ state: "awaiting_approval", task_status: "working", finished: false });
+      expect(await (await openPage(link!, cookieOf(approver.accessToken))).text()).toContain(`sales report for ${YEAR}`);
+
+      await press(link!, "approve", cookieOf(approver.accessToken));
+      expect((await snapshot(orgId, reportId)).status).toBe("awaiting_approval");
+      const sent = await approve();
+      expect(sent.isError, text(sent)).toBeFalsy();
+      await instance.waitForStatus("complete");
+      expect(await statusOf(admin, reportId)).toMatchObject({ state: "published", task_status: "completed", finished: true });
+    });
   }, 240_000);
 
   it("adding a month twice writes the same rows, so a retried step changes nothing", async () => {

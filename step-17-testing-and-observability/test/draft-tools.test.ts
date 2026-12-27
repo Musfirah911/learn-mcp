@@ -4,7 +4,7 @@ import { asConnector, withOwnerDb } from "./db";
 import { nothingSaved } from "../src/tools/errors";
 import { userState } from "../src/state/stub";
 import { TenantContextSchema } from "../src/tenant/context";
-import { callToolAs, orgIdOf } from "./helpers";
+import { CAN_SHOW_FORMS, callToolAs, orgIdOf, postRpc } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // The draft tools through /mcp with real tokens. The draft lives in each
@@ -127,7 +127,10 @@ describe("submit_draft is idempotent", () => {
   it("makes one order when two submits arrive at the same moment", async () => {
     await add(user, { customer: AL_NOOR, product: "Jigsaw 650W", quantity: 1 });
     const before = await orderCount();
-    const results = await Promise.all([submit(user, { order_date: "2025-12-30" }), submit(user, { order_date: "2025-12-30" })]);
+    // Each is confirmed in its own form, so both reach the draft. One yes on the approval page would let only one through.
+    const confirmed = async () =>
+      (await postRpc<Result<Submitted>>("tools/call", { name: "submit_draft", arguments: { order_date: "2025-12-30" } }, "submit_draft", user.accessToken, CAN_SHOW_FORMS)).body.result!;
+    const results = await Promise.all([confirmed(), confirmed()]);
     expect(await orderCount()).toBe(before + 1);
     expect(results.filter((r) => !r.isError && r.structuredContent?.already_submitted === false)).toHaveLength(1);
     // The other call was turned away: told it is in progress, or (if it ran second) that it already went through.

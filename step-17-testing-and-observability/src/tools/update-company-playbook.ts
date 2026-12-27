@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { setCompanyPlaybook } from "../company/playbook";
-import { CONFIRMATION_TOKEN, confirmationTokenField } from "../confirm/gate";
 import { CompanyPlaybookSchema, PLAYBOOK_LIMITS } from "../sales/playbook";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, withStorage } from "./errors";
@@ -38,10 +37,8 @@ const inputSchema = z
       .max(PLAYBOOK_LIMITS.steps, { error: `There can be at most ${PLAYBOOK_LIMITS.steps} sign-off steps.` })
       .optional()
       .describe(`The sign-off steps in order, at most ${PLAYBOOK_LIMITS.steps}, each up to ${PLAYBOOK_LIMITS.stepChars} characters. Replaces the whole list; an empty list clears it.`),
-    confirmation_token: confirmationTokenField,
   })
-  // The confirmation token isn't a playbook value, so it doesn't count as something to change.
-  .refine((args) => Object.entries(args).some(([key, v]) => key !== CONFIRMATION_TOKEN && v !== undefined), {
+  .refine((args) => Object.values(args).some((value) => value !== undefined), {
     error: "Say what to change: the monthly sales target, the product terms or the sign-off steps.",
   });
 
@@ -62,6 +59,12 @@ export function registerUpdateCompanyPlaybook(server: McpServer, env: Env): void
       access: "admin",
       confirm: {
         word: "PLAYBOOK",
+        // The summary cuts long text. The approval page shows all of it.
+        details: ({ product_terms, signoff_steps }) =>
+          [
+            ...(product_terms ? [`Product terms:\n${product_terms}`] : []),
+            ...(signoff_steps?.length ? [`Sign-off steps:\n${signoff_steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}`] : []),
+          ].join("\n\n") || null,
         describe: ({ monthly_revenue_target, product_terms, signoff_steps }) => {
           // The text is the admin's own, shown back to them; cut so the question stays short.
           const clip = (text: string) => (text.length > 200 ? `${text.slice(0, 200)}...` : text);

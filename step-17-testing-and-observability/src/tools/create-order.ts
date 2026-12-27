@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { publishEvents } from "../events/emit";
 import { tenantEnvelope } from "../tenant/keys";
@@ -51,7 +50,6 @@ const inputSchema = z.strictObject({
   order_date: dateField("order_date")
     .optional()
     .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({

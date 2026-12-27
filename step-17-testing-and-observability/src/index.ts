@@ -4,6 +4,7 @@ import { abuseLimit } from "./auth/abuse";
 import { createAuth } from "./auth/auth";
 import { guardMcp } from "./auth/guard";
 import { isPagePath, renderPage } from "./auth/pages";
+import { APPROVE_PATH, handleApproval } from "./confirm/page";
 import { handleEventMessage, isEventWork } from "./events/consumer";
 import { isStreamRequest, serveEventStream } from "./events/stream";
 import { handleImportBatch } from "./imports/consumer";
@@ -81,6 +82,9 @@ export default {
       if (limited) return limited;
       return authResponse(request, env);
     }
+
+    // Where a person approves an action when their AI app can't show a form. It checks the method and the session itself.
+    if (pathname === APPROVE_PATH) return handleApproval(request, env);
 
     // The sign-in, company and consent pages the OAuth flow redirects to.
     if (isPagePath(pathname) && request.method === "GET") {

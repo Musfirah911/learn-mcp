@@ -16,6 +16,7 @@ import { insertReport } from "../src/reports/store";
 import { TASKS_EXTENSION, TASKS_NOT_DECLARED, TASK_NOT_FOUND, confirmationKey } from "../src/reports/tasks";
 import { asConnector, withOwnerDb } from "./db";
 import { type RpcError, type ToolResult, callToolAs, orgIdOf, postRpc, postRpcRaw } from "./helpers";
+import { approvalLink } from "./approvals";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // generate_sales_report as an MCP task (Tasks extension, spec 2026-07-28):
@@ -620,7 +621,7 @@ describe("a client without Tasks support asks in the chat instead", () => {
 
   // Step 16: the server asks, with the same sealed confirmation as every destructive tool (src/confirm/gate.ts),
   // instead of trusting a confirm flag the model could set itself. This client declares no forms, so it gets the
-  // two-call fallback: a summary and a token. test/confirm.test.ts covers the form and every refusal.
+  // summary and a link to the approval page. test/confirm.test.ts covers the form, test/approval.test.ts the page.
   it("is told the size, in plain words, and nothing is started, until the user has said yes", async () => {
     const before = await reportsOf();
     const { body } = await postRpcRaw<ToolResult>(
@@ -632,7 +633,8 @@ describe("a client without Tasks support asks in the chat instead", () => {
     const asked = body.result!;
     expect(asked.isError, text(asked)).toBe(true);
     expect(asked.structuredContent).toBeUndefined();
-    const words = text(asked).split("confirmation_token set to:")[0];
+    const words = text(asked);
+    expect(approvalLink(words)).not.toBeNull();
     expect(words).toMatch(/This needs your confirmation first\. Nothing has been changed yet\./);
     expect(words).toMatch(/covers [\d,]+ orders/);
     expect(words).toContain("2024 to 2025");

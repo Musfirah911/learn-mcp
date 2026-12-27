@@ -274,10 +274,13 @@ describe("confirmation answers are bounded", () => {
     expect(refusalOf(reply)).toMatch(OVERSIZED);
   });
 
-  it("refuses a confirmation token that is far too long", async () => {
-    const reply = await callRaw("remove_member", { email: "someone@example.com", confirmation_token: "a".repeat(4001) });
-    expect(refused(reply)).toBe(true);
-    expect(refusalOf(reply)).toMatch(OVERSIZED);
+  it("refuses a confirmation token of any length: no tool has that argument any more", async () => {
+    for (const token of ["a", "a".repeat(4001)]) {
+      const reply = await callRaw("remove_member", { email: "someone@example.com", confirmation_token: token });
+      expect(refused(reply)).toBe(true);
+      expect(refusalOf(reply)).toMatch(/confirmation_token/);
+    }
+    expect(tools.filter((t) => "confirmation_token" in (t.inputSchema.properties ?? {})).map((t) => t.name)).toEqual([]);
   });
 });
 

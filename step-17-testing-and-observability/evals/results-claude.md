@@ -1,8 +1,9 @@
 # Manual pass: Claude (claude.ai or Claude Desktop)
 
-Date:
-App and model:
-Server URL:
+Date: 26 December 2026  
+App and model: Claude (model not recorded)  
+Server URL: https://learn-mcp-step-17.mirealliora.workers.dev/mcp  
+Deployed commit: not recorded, so it can't be confirmed (deployed 26 December 2026, 16:06 PKT; the last commit before that was 8c47c71)
 Admin account used for "manager" cases:
 Member account used for "staff" cases:
 
@@ -29,7 +30,7 @@ Prompts, expected answers and cleanup steps are in `cases.json`. See `README.md`
 | E17 | get_company_settings | yes | yes | pass | pass |  |
 | E18 | list_my_companies | yes | yes | pass | pass |  |
 | E19 | list_company_members | yes | yes | pass | pass |  |
-| E20 |  |  |  |  | not run | Not tested yet, needs a member account |
+| E20 | list_company_members | yes | yes | pass | pass | Signed in as a real member account. Refused in plain words, no names or emails shown (27 December) |
 | E21 | open_order_form | yes | yes | pass | pass |  |
 | E22 | list_recent_events | yes | yes | pass | pass |  |
 | E23 | view_draft | yes | yes | pass | pass |  |

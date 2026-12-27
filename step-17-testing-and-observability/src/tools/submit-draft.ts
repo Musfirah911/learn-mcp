@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { publishEvents } from "../events/emit";
 import { createOrder } from "../sales/create-order";
@@ -28,7 +27,6 @@ export function registerSubmitDraft(server: McpServer, env: Env): void {
         order_date: dateField("order_date")
           .optional()
           .describe("The order's date, YYYY-MM-DD, today or earlier. Leave it out for today (UTC)."),
-        confirmation_token: confirmationTokenField,
       }),
       outputSchema: z.object({
         order_no: z.string().describe("The order's number, such as SO-2025-0306."),

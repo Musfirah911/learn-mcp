@@ -1,5 +1,6 @@
 import { env, exports } from "cloudflare:workers";
-import { type SignedInUser, signInWithOAuth } from "./oauth";
+import { approvalLink, press } from "./approvals";
+import { type SignedInUser, cookieOf, signInWithOAuth } from "./oauth";
 
 // Every 2026-07-28 request describes itself: no initialize, no session.
 export const PROTOCOL_VERSION = "2026-07-28";
@@ -40,26 +41,29 @@ export async function orgIdOf(userId: string): Promise<string> {
 export const CAN_SHOW_FORMS = { elicitation: { form: {} } };
 
 /**
- * If a tools/call result is the server asking the user to confirm (a form, or a
- * result with a confirmation token), the parameters for the retry that says yes.
- * Otherwise null. postRpc uses this so that tests of what a tool DOES don't each
- * have to walk through the question; test/confirm.test.ts uses postRpcRaw to test the question.
+ * If a tools/call result is the server asking the user to confirm, says yes the way a person would and returns
+ * the parameters for the retry: the word typed in the form, or Approve pressed on the approval page in the
+ * person's own browser session (then the same call again, with nothing added). Otherwise null. postRpc uses this
+ * so that tests of what a tool DOES don't each have to walk through the question; test/confirm.test.ts and
+ * test/approval.test.ts test the question.
  */
-export function answerYes(method: string, params: Record<string, unknown>, result: unknown): Record<string, unknown> | null {
+export async function answerYes(method: string, params: Record<string, unknown>, result: unknown, accessToken: string): Promise<Record<string, unknown> | null> {
   if (method !== "tools/call" || typeof result !== "object" || result === null) return null;
   const r = result as {
     resultType?: string;
     requestState?: string;
     inputRequests?: { confirm?: { params?: { message?: string } } };
-    _meta?: Record<string, unknown>;
+    content?: { text?: string }[];
   };
   if (r.resultType === "input_required" && r.requestState && r.inputRequests?.confirm) {
     const word = /To go ahead, type ([A-Z]+)\./.exec(r.inputRequests.confirm.params?.message ?? "")?.[1];
     return { ...params, requestState: r.requestState, inputResponses: { confirm: { action: "accept", content: { confirm_word: word } } } };
   }
-  const asked = r._meta?.["stockroom/confirmation"] as { token?: string } | undefined;
-  if (asked?.token) return { ...params, arguments: { ...(params.arguments as object), confirmation_token: asked.token } };
-  return null;
+  const link = approvalLink(r.content?.[0]?.text ?? "");
+  if (!link) return null;
+  const page = await press(link, "approve", cookieOf(accessToken));
+  if (page.status !== 200) throw new Error(`Approving failed with ${page.status}: ${await page.text()}`);
+  return params;
 }
 
 /**
@@ -79,9 +83,10 @@ export async function postRpc<T>(
   // What this request says the client can do, such as { extensions: { "io.modelcontextprotocol/tasks": {} } }.
   clientCapabilities: Record<string, unknown> = {},
 ): Promise<{ status: number; body: { result?: T; error?: RpcError } }> {
-  const first = await postRpcRaw<T>(method, params, name, accessToken, clientCapabilities);
-  const retry = answerYes(method, params, first.body.result);
-  return retry ? postRpcRaw<T>(method, retry, name, accessToken, clientCapabilities) : first;
+  const token = accessToken ?? (await defaultAccessToken());
+  const first = await postRpcRaw<T>(method, params, name, token, clientCapabilities);
+  const retry = await answerYes(method, params, first.body.result, token);
+  return retry ? postRpcRaw<T>(method, retry, name, token, clientCapabilities) : first;
 }
 
 /** One request, one reply: no confirmation is answered. */

@@ -3,17 +3,20 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 import { copyDemoCompany } from "../db/seed";
-import { CONFIRM_TTL_SECONDS, confirmationTokenField } from "../src/confirm/gate";
+import { CONFIRM_TTL_SECONDS } from "../src/confirm/gate";
 import { DECLINED, DETAILS_CHANGED, EXPIRED, MISSING, SOMEONE_ELSE, wordMismatch } from "../src/confirm/messages";
 import { registerTenantTool } from "../src/tenant/tool";
+import { approvalLink, press } from "./approvals";
 import { asConnector, withOwnerDb } from "./db";
 import { ADMIN_ONLY_TEXT, CAN_SHOW_FORMS, type ToolResult, callToolAs, orgIdOf, postRpcRaw } from "./helpers";
-import { type SignedInUser, signInWithOAuth } from "./oauth";
+import { type SignedInUser, cookieOf, signInWithOAuth } from "./oauth";
 
 // Destructive tools don't run on the model's say-so (SECURITY.md R1). The server asks the user first,
 // and runs the tool only for a sealed confirmation from this user, for this tool and these arguments,
 // that hasn't expired or been used. These tests send the requests by hand (postRpcRaw), so they see the
 // question and every refusal; the other test files use postRpc, which answers the question like a user.
+// An app that can't show a form gets a link to our approval page: test/approval.test.ts tests that page, and the
+// second half of this file sends every confirmed tool through it against a real database.
 
 const testEnv = env as unknown as Env;
 
@@ -21,7 +24,6 @@ type Reply = ToolResult & {
   resultType?: string;
   requestState?: string;
   inputRequests?: { confirm?: { method: string; params: { message: string; requestedSchema: { properties: Record<string, unknown>; required: string[] } } } };
-  _meta?: Record<string, { token?: string }>;
 };
 
 const text = (reply: Reply) => reply.content?.[0]?.text ?? "";
@@ -54,15 +56,15 @@ const retry = (user: SignedInUser, name: string, args: Record<string, unknown>, 
 
 const typed = (word: string) => ({ action: "accept", content: { confirm_word: word } });
 
-/** The first call from a client that can't show forms: a summary and a token, as an error result with nothing done. */
-const askForToken = (user: SignedInUser, name: string, args: Record<string, unknown>) => call(user, name, args, {}, {});
-const tokenOf = (reply: Reply) => {
-  const token = reply._meta?.["stockroom/confirmation"]?.token;
-  expect(token, JSON.stringify(reply)).toEqual(expect.any(String));
-  return token!;
-};
-const withToken = (user: SignedInUser, name: string, args: Record<string, unknown>, token: string | undefined) =>
-  call(user, name, { ...args, ...(token === undefined ? {} : { confirmation_token: token }) }, {}, {});
+/** A call from an app that can't show forms: all it can send is the tool's own arguments. */
+const callPlain = (user: SignedInUser, name: string, args: Record<string, unknown>) => call(user, name, args, {}, {});
+/** Asks from such an app, and returns the link to the approval page. */
+async function linkFor(user: SignedInUser, name: string, args: Record<string, unknown>): Promise<string> {
+  const reply = await callPlain(user, name, args);
+  const link = approvalLink(text(reply));
+  expect(link, JSON.stringify(reply)).not.toBeNull();
+  return link!;
+}
 
 /** Changes one character in the middle of a sealed value, as someone editing it would. */
 function tamper(sealed: string): string {
@@ -286,9 +288,9 @@ describe("the form path: what the retry has to prove", () => {
       expect(await hasDraft(alice)).toBe(true);
     });
 
-    it("a token from the two-call path, sent as the form's state", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      const reply = await retry(alice, "clear_draft", {}, token, typed("DISCARD"));
+    it("the ID in an approval link, sent as the form's state", async () => {
+      const id = new URL(await linkFor(alice, "clear_draft", {})).searchParams.get("id")!;
+      const reply = await retry(alice, "clear_draft", {}, id, typed("DISCARD"));
       expect(text(reply)).toBe(SOMEONE_ELSE);
       expect(await hasDraft(alice)).toBe(true);
     });
@@ -339,95 +341,65 @@ describe("the form path: what the retry has to prove", () => {
 
 // ---------------------------------------------------------------------------
 
-describe("the two-call path, for a client that can't show a form", () => {
-  beforeAll(async () => {
-    await startDraft(alice);
-    await startDraft(bob);
+describe("the approval page, for a client that can't show a form", () => {
+  const count = (table: string) =>
+    asConnector(orgA, async (db) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.${table}`)).rows[0]!.n);
+  const state = async () => ({
+    orders: await count("orders"),
+    imports: await count("imports"),
+    reports: await count("sales_reports"),
+    policies: await count("policy_passages"),
+    settings: (await callToolAs(alice.accessToken, "get_company_settings")).structuredContent,
+    members: (await testEnv.AUTH_DB.prepare(`SELECT count(*) AS n FROM "member" WHERE "organizationId" = ?`).bind(orgA).first<{ n: number }>())!.n,
+    invitations: (await testEnv.AUTH_DB.prepare(`SELECT count(*) AS n FROM "invitation" WHERE "organizationId" = ?`).bind(orgA).first<{ n: number }>())!.n,
   });
 
-  it("first returns a summary and a token, as an error result, and does nothing", async () => {
-    const first = await askForToken(alice, "clear_draft", {});
+  it("27 December 2026: a Metro DIY order the user said no to is never saved, however often the model calls", async () => {
+    const order = { customer: "Metro DIY", items: [{ product: "Jigsaw 650W", quantity: 1 }] };
+    const before = await count("orders");
+    const link = await linkFor(alice, "create_order", order);
+    await callPlain(alice, "create_order", order);
+    await press(link, "decline", cookieOf(alice.accessToken));
+    for (let i = 0; i < 3; i++) expect(text(await callPlain(alice, "create_order", order))).toContain(DECLINED);
+    expect(await count("orders")).toBe(before);
+  });
+
+  it.each(CASES)("$tool: says what will happen and gives a link, and calling again does nothing", async ({ tool, args, says }) => {
+    const before = await state();
+    const first = await callPlain(alice, tool, args);
     expect(first.isError).toBe(true);
     expect(first.resultType).not.toBe("input_required");
     expect(text(first)).toContain(MISSING);
-    expect(text(first)).toMatch(/Discard your whole draft order for buyer@example\.com: \d+ x Widget/);
-    expect(text(first)).toContain(tokenOf(first));
-    expect(await hasDraft(alice)).toBe(true);
+    expect(text(first)).toContain(says);
+    expect(approvalLink(text(first))).not.toBeNull();
+    // Whatever long value the reply holds, sending it back as the old token does nothing.
+    for (const value of new Set(JSON.stringify(first).match(/[A-Za-z0-9_.-]{20,}/g) ?? [])) {
+      await callPlain(alice, tool, { ...args, confirmation_token: value });
+    }
+    expect(text(await callPlain(alice, tool, args))).toContain(MISSING);
+    expect(await state()).toEqual(before);
   });
 
-  it("a second call without the token only asks again", async () => {
-    const again = await withToken(alice, "clear_draft", {}, undefined);
-    expect(again.isError).toBe(true);
-    expect(text(again)).toContain(MISSING);
-    expect(await hasDraft(alice)).toBe(true);
-  });
-
-  it("a second call with the token runs the tool, once", async () => {
-    await startDraft(alice);
-    const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-    const done = await withToken(alice, "clear_draft", {}, token);
+  it("runs the tool once after the person approves, and asks again the next time", async () => {
+    const order = { customer: "Metro DIY", items: [{ product: "Jigsaw 650W", quantity: 2 }] };
+    const before = await count("orders");
+    await press(await linkFor(alice, "create_order", order), "approve", cookieOf(alice.accessToken));
+    const done = await callPlain(alice, "create_order", order);
     expect(done.isError, text(done)).toBeFalsy();
-    expect(text(done)).toMatch(/draft was discarded/);
-    expect(await hasDraft(alice)).toBe(false);
-
-    await startDraft(alice);
-    const replay = await withToken(alice, "clear_draft", {}, token);
-    expect(text(replay)).toBe(SOMEONE_ELSE);
-    expect(await hasDraft(alice)).toBe(true);
+    expect(await count("orders")).toBe(before + 1);
+    expect(text(await callPlain(alice, "create_order", order))).toContain(MISSING);
+    expect(await count("orders")).toBe(before + 1);
   });
 
-  describe("refuses, and changes nothing, when the token is", () => {
-    it("altered or made up", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      expect(text(await withToken(alice, "clear_draft", {}, tamper(token)))).toBe(SOMEONE_ELSE);
-      expect(text(await withToken(alice, "clear_draft", {}, "not-a-token"))).toBe(SOMEONE_ELSE);
-      expect(await hasDraft(alice)).toBe(true);
-    });
-
-    it("for different arguments", async () => {
-      const token = tokenOf(await askForToken(alice, "update_company_settings", { currency: "GBP" }));
-      expect(text(await withToken(alice, "update_company_settings", { currency: "USD" }, token))).toBe(DETAILS_CHANGED);
-    });
-
-    it("for a different tool", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      expect(text(await withToken(alice, "submit_draft", {}, token))).toBe(DETAILS_CHANGED);
-      expect(await hasDraft(alice)).toBe(true);
-    });
-
-    it("expired", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        vi.setSystemTime(Date.now() + (CONFIRM_TTL_SECONDS + 5) * 1000);
-        expect(text(await withToken(alice, "clear_draft", {}, token))).toBe(EXPIRED);
-      } finally {
-        vi.useRealTimers();
-      }
-      expect(await hasDraft(alice)).toBe(true);
-    });
-
-    it("another user's in the same company", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      expect(text(await withToken(carol, "clear_draft", {}, token))).toBe(SOMEONE_ELSE);
-      expect(await hasDraft(alice)).toBe(true);
-    });
-
-    it("replayed by a user from another company", async () => {
-      const token = tokenOf(await askForToken(alice, "clear_draft", {}));
-      expect(await hasDraft(bob)).toBe(true);
-      const reply = await withToken(bob, "clear_draft", {}, token);
-      expect(reply.isError).toBe(true);
-      expect(text(reply)).toBe(SOMEONE_ELSE);
-      expect(await hasDraft(bob)).toBe(true);
-      expect(await hasDraft(alice)).toBe(true);
-    });
-
-    it("a form's state, sent as the token", async () => {
-      const asked = await ask(alice, "clear_draft", {});
-      expect(text(await withToken(alice, "clear_draft", {}, asked.requestState))).toBe(SOMEONE_ELSE);
-      expect(await hasDraft(alice)).toBe(true);
-    });
+  it("does not let a colleague or another company use the approval", async () => {
+    await startDraft(alice);
+    await startDraft(bob);
+    await startDraft(carol);
+    await press(await linkFor(alice, "clear_draft", {}), "approve", cookieOf(alice.accessToken));
+    for (const other of [bob, carol]) {
+      expect(text(await callPlain(other, "clear_draft", {}))).toContain(MISSING);
+      expect(await hasDraft(other)).toBe(true);
+    }
   });
 });
 
@@ -445,27 +417,16 @@ describe("a destructive tool can't be registered without the gate", () => {
 
   it("refuses destructiveHint without confirm", () => {
     expect(() =>
-      registerTenantTool(new McpServer({ name: "t", version: "0" }), "wipe", { ...base, inputSchema: z.strictObject({ confirmation_token: confirmationTokenField }) }, handler),
+      registerTenantTool(new McpServer({ name: "t", version: "0" }), "wipe", { ...base, inputSchema: z.strictObject({}) }, handler),
     ).toThrow(/must set confirm/);
   });
 
-  it("refuses confirm without the confirmation_token field", () => {
+  it("needs nothing in the input schema: no argument can confirm", () => {
     expect(() =>
       registerTenantTool(
         new McpServer({ name: "t", version: "0" }),
         "wipe",
         { ...base, inputSchema: z.strictObject({}), confirm: { word: "WIPE", describe: () => "Wipe it." } },
-        handler,
-      ),
-    ).toThrow(/confirmation_token/);
-  });
-
-  it("accepts a destructive tool that sets both", () => {
-    expect(() =>
-      registerTenantTool(
-        new McpServer({ name: "t", version: "0" }),
-        "wipe",
-        { ...base, inputSchema: z.strictObject({ confirmation_token: confirmationTokenField }), confirm: { word: "WIPE", describe: () => "Wipe it." } },
         handler,
       ),
     ).not.toThrow();

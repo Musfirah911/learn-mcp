@@ -14,7 +14,7 @@ import * as z from "zod";
 import { env } from "cloudflare:workers";
 import { auditRefusal, userActor } from "../audit";
 import { ACCESS_SCOPE, type ToolAccess, insufficientScopeMessage } from "../auth/scopes";
-import { CONFIRMATION_TOKEN, type ConfirmConfig, confirmGate } from "../confirm/gate";
+import { type ConfirmConfig, type Decision, confirmGate } from "../confirm/gate";
 import { unexpectedError } from "../tools/errors";
 import { HEAVY_READ_WEIGHT, rateLimitError, readRateLimitError } from "../tools/rate-limit";
 import { UNTRUSTED_FIELD, withUntrustedNotice } from "../tools/untrusted";
@@ -48,10 +48,9 @@ export type TenantToolConfig<I extends StrictInput, O extends z.ZodObject> = {
   access: ToolAccess;
   /**
    * Makes the server, not the model, check that the user agreed (src/confirm/gate.ts):
-   * the call is answered with a question first, and runs only for a sealed
-   * confirmation from this user for these arguments. Required for every tool
-   * with destructiveHint true, and the input schema must then include
-   * confirmationTokenField as confirmation_token.
+   * the call is answered with a question first, and runs only after this user
+   * has said yes to these arguments, in a form or on the approval page. Required
+   * for every tool with destructiveHint true. No argument can confirm.
    */
   confirm?: ConfirmConfig<z.output<I>>;
   /** A ui:// widget the host renders with this tool's result (MCP Apps). The text result stays for hosts without it. */
@@ -132,9 +131,10 @@ function withNoticeField(schema: z.ZodObject): z.ZodObject {
 function logToolCall(
   tool: string,
   tenant: Pick<TenantContext, "userId" | "orgId" | "requestId">,
-  outcome: "ok" | "asked" | "error" | "limited" | "exception",
+  outcome: "ok" | "asked" | "error" | "limited" | "exception" | "answered",
   failure: Failure | undefined,
   durationMs: number,
+  decision?: Decision,
 ): void {
   safeConsole.log(
     JSON.stringify({
@@ -149,8 +149,23 @@ function logToolCall(
       result: failure?.result ?? "ok",
       errorType: failure?.errorType ?? null,
       durationMs,
+      // Only on the one line where a person's answer became known, so counting it counts answers.
+      ...(decision ? { confirmation: decision } : {}),
     }),
   );
+}
+
+/**
+ * A person's answer on the approval page (src/confirm/page.ts), in the same log line as the tool calls. No tool ran:
+ * `outcome` is "answered". `requestId` is the call that asked, so a search for it finds both.
+ */
+export function logDecision(
+  tool: string,
+  who: Pick<TenantContext, "userId" | "orgId" | "requestId">,
+  decision: Decision,
+  durationMs = 0,
+): void {
+  logToolCall(tool, who, "answered", decision === "approved" ? undefined : { result: "refused", errorType: "confirmation" }, durationMs, decision);
 }
 
 /**
@@ -208,14 +223,12 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
   if (config.annotations.destructiveHint === true && !config.confirm) {
     throw new Error(`${name}: a destructive tool must set confirm, so the server asks the user before it runs.`);
   }
-  if (config.confirm && !(CONFIRMATION_TOKEN in config.inputSchema.shape)) {
-    throw new Error(`${name}: a tool with confirm must have a ${CONFIRMATION_TOKEN} field in its input schema (confirmationTokenField).`);
-  }
-  const callback = async (input: z.output<I>, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+  const callback = async (args: z.output<I>, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
     const tenant = requireTenant(ctx);
     const started = Date.now();
     let outcome: "ok" | "asked" | "error" | "limited" | "exception" = "exception";
     let failure: Failure | undefined = { result: "error", errorType: "exception" };
+    let decision: Decision | undefined;
     // Notes how an answer went and hands it back unchanged.
     const answer = <R extends object>(how: typeof outcome, reply: R): R => {
       outcome = how;
@@ -223,10 +236,6 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
       return reply;
     };
     try {
-      // The confirmation token is the gate's, not the tool's: the handler never sees it.
-      const { [CONFIRMATION_TOKEN]: token, ...withoutToken } = input as Record<string, unknown>;
-      const args = withoutToken as z.output<I>;
-
       // Every tool that isn't read-only is a write tool, and writes are counted per user. A tool that asks
       // is counted when it asks (before the question is worked out, which can read the database), and a
       // confirmed call isn't counted a second time. Doing it here means a new write tool can't forget it.
@@ -239,11 +248,12 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
           access: config.access,
           confirm: config.confirm,
           args,
-          token: typeof token === "string" ? token : undefined,
+          baseUrl: env.BETTER_AUTH_URL,
           tenant,
           ctx,
           ...(isWrite ? { beforeAsk: () => rateLimitError(env, tenant) } : {}),
         });
+        decision = gate.decision;
         if (!gate.proceed) {
           return answer(gate.outcome, gate.result);
         }
@@ -278,7 +288,7 @@ export function registerTenantTool<I extends StrictInput, O extends z.ZodObject>
     } finally {
       // Workers' clock only moves on I/O, so this measures the time spent
       // waiting on the database and D1, which is what makes a call slow.
-      logToolCall(name, tenant, outcome, failure, Date.now() - started);
+      logToolCall(name, tenant, outcome, failure, Date.now() - started, decision);
     }
   };
   // ToolCallback<I> is a conditional type, and TypeScript can't work it out

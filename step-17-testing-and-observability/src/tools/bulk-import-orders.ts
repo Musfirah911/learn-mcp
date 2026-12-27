@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { buildImportMessages, parseImportCsv } from "../imports/csv";
 import { CSV_COLUMNS, MAX_CSV_BYTES, MAX_ROWS } from "../imports/schema";
@@ -24,7 +23,6 @@ const inputSchema = z.strictObject({
         "customer_email and product must match an existing customer and catalog product, quantity is a whole number, " +
         "unit_price is the price charged at the time. Wrap a value that contains a comma in double quotes.",
     ),
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -51,6 +49,7 @@ export function registerBulkImportOrders(server: McpServer, env: Env): void {
       access: "admin",
       confirm: {
         word: "IMPORT",
+        details: ({ csv }) => csv,
         // The same check the tool does first, so a file with the wrong shape is refused before anyone is asked.
         describe: ({ csv }) => {
           const parsed = parseImportCsv(csv);

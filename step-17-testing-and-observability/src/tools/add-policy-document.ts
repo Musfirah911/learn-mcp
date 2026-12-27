@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { embed } from "../search/embed";
 import { replacePolicyDocument } from "../search/queries";
@@ -24,7 +23,6 @@ const inputSchema = z.strictObject({
     .describe('The document\'s name: lower-case letters, digits and hyphens, such as "discounts". Reusing a name replaces that document.'),
   text: multilineText("The policy text", MAX_POLICY_BYTES * 2)
     .describe('The policy as markdown: an optional "# Title" line, then one rule per numbered line ("1. ...", "2. ...").'),
-  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -49,6 +47,7 @@ export function registerAddPolicyDocument(server: McpServer, env: Env): void {
       access: "admin",
       confirm: {
         word: "REPLACE",
+        details: ({ text }) => text,
         // The same split the tool does, so a document it would refuse is refused before anyone is asked.
         describe: ({ document, text }) => {
           try {

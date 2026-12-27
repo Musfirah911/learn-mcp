@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { confirmationTokenField } from "../confirm/gate";
 import { forTenant } from "../db/client";
 import { ReportStatusResultSchema, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
@@ -13,7 +12,6 @@ const inputSchema = z.strictObject({
   report_id: z
     .uuid({ error: "That isn't a report we recognise. Use the report you just started or checked, or check your most recent report to find it." })
     .describe("The report's ID, from start_sales_report, generate_sales_report or get_report_status."),
-  confirmation_token: confirmationTokenField,
 });
 
 /**

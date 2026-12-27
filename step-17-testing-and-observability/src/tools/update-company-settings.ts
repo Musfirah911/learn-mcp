@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { setCompanySettings } from "../company/settings";
-import { CONFIRMATION_TOKEN, confirmationTokenField } from "../confirm/gate";
 import { CompanySettingsSchema } from "../sales/settings";
 import { registerTenantTool } from "../tenant/tool";
 import { adminOnlyError, toolError, withStorage } from "./errors";
@@ -13,10 +12,8 @@ const inputSchema = z
     currency: currencyInput.optional(),
     fiscal_year_start_month: monthInput.optional(),
     sales_threshold: thresholdInput.optional(),
-    confirmation_token: confirmationTokenField,
   })
-  // The confirmation token isn't a setting, so it doesn't count as something to change.
-  .refine((args) => Object.entries(args).some(([key, value]) => key !== CONFIRMATION_TOKEN && value !== undefined), {
+  .refine((args) => Object.values(args).some((value) => value !== undefined), {
     error: "Say what to change: the currency, the month your financial year starts, or the large-sale amount.",
   });
 

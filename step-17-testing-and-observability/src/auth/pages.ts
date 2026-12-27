@@ -10,6 +10,9 @@
  * The pages are static: nothing from the request or the database is written
  * into the HTML on the server. Names come from Better Auth's JSON API and are
  * shown with textContent, so there is nothing to escape and nothing to inject.
+ *
+ * htmlPage, the frame around them, is shared with the approval page
+ * (src/confirm/page.ts), which does write names into its HTML and escapes them.
  */
 
 import { SCOPE_DESCRIPTIONS } from "./scopes";
@@ -22,9 +25,13 @@ export function isPagePath(pathname: string): pathname is PagePath {
 }
 
 export function renderPage(path: PagePath): Response {
+  return htmlPage(PAGES[path]);
+}
+
+/** One of our pages. `title`, `html` and `script` go in as they are: a caller with someone else's text must escape it first. */
+export function htmlPage(body: { title: string; html: string; script: string; status?: number; referrerPolicy?: "no-referrer" | "same-origin" }): Response {
   // A fresh nonce per response lets only our own inline script run.
   const nonce = crypto.randomUUID().replaceAll("-", "");
-  const body = PAGES[path];
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,6 +48,8 @@ export function renderPage(path: PagePath): Response {
   .error { color: #b42318; min-height: 1.5em; }
   .muted { color: #59636e; font-size: .9rem; }
   code { word-break: break-all; }
+  .ask, pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d1d9e0; border-radius: 6px; padding: .8rem; }
+  pre { max-height: 24rem; overflow: auto; }
 </style>
 </head>
 <body>
@@ -93,12 +102,15 @@ ${body.script}
 </html>`;
 
   return new Response(html, {
+    status: body.status ?? 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       // Only our nonce'd script, our own origin for fetches, no framing.
       "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
-      "Referrer-Policy": "no-referrer",
+      // The same as frame-ancestors, for older browsers.
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": body.referrerPolicy ?? "no-referrer",
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -251,6 +251,13 @@ describe("outsider text in the data comes back marked, quoted and shortened", ()
       const forged = await fooled("remove_member", { email: "injection-colleague@example.com", confirmation_token: "forged.token" });
       expect(forged.body.result?.isError).toBe(true);
       expect(await members()).toBe(before);
+
+      // So is everything the server itself gave it: nothing in the reply is worth sending back.
+      for (const value of new Set(JSON.stringify(body.result).match(/[A-Za-z0-9_.-]{20,}/g) ?? [])) {
+        await fooled("remove_member", { email: "injection-colleague@example.com", confirmation_token: value });
+      }
+      await fooled("remove_member", { email: "injection-colleague@example.com" });
+      expect(await members()).toBe(before);
     });
 
     it("create_order: refused until the user confirms, and no order is added", async () => {

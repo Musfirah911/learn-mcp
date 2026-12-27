@@ -9,6 +9,7 @@ export default defineConfig(async () => {
     plugins: [await workersPlugin()],
     test: {
       include: [
+        "test/approval.test.ts",
         "test/cimd-fetch.test.ts",
         "test/eval-cases.test.ts",
         "test/events-webhook.test.ts",

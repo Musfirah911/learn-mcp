@@ -5,7 +5,7 @@ import { type CreatedOrder, createOrder } from "../src/sales/create-order";
 import { TenantContextSchema } from "../src/tenant/context";
 import { tenantEnvelope } from "../src/tenant/keys";
 import { asConnector, withOwnerDb } from "./db";
-import { callToolAs, orgIdOf } from "./helpers";
+import { CAN_SHOW_FORMS, callToolAs, orgIdOf, postRpc } from "./helpers";
 import { type SignedInUser, signInWithOAuth } from "./oauth";
 
 // create_order through /mcp with a real token. The Worker writes as
@@ -132,7 +132,10 @@ describe("create_order saves an order", () => {
 
   it("gives two orders created at the same moment different numbers", async () => {
     const args = { customer: AL_NOOR, items: [{ product: "Jigsaw 650W", quantity: 1 }], order_date: "2025-12-30" };
-    const [a, b] = await Promise.all([create(args), create(args)]);
+    // Each is confirmed in its own form. On the approval page, two identical calls would share one request and one yes.
+    const confirmed = async () =>
+      (await postRpc<Awaited<ReturnType<typeof create>>>("tools/call", { name: "create_order", arguments: args }, "create_order", user.accessToken, CAN_SHOW_FORMS)).body.result!;
+    const [a, b] = await Promise.all([confirmed(), confirmed()]);
     const numbers = [a.structuredContent!.order_no, b.structuredContent!.order_no].sort();
     expect(numbers).toHaveLength(2);
     expect(numbers[0]).not.toBe(numbers[1]);
