@@ -347,6 +347,30 @@ export const QUESTIONS: Record<QuestionName, Question> = {
   },
 };
 
+/** Whether the company has any sale at all, and any in the year asked about. `orgId` comes from the tenant context. */
+export async function salesFound(db: Db, orgId: string, year: number | null): Promise<{ ever: boolean; inPeriod: boolean }> {
+  const { rows } = await db.query<{ ever: boolean; in_period: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM public.orders WHERE org_id = $1) AS ever,
+            EXISTS (SELECT 1 FROM public.orders WHERE org_id = $1 AND ${IN_YEAR("order_date")}) AS in_period`,
+    [orgId, year],
+  );
+  return { ever: rows[0]?.ever === true, inPeriod: rows[0]?.in_period === true };
+}
+
+/**
+ * What to say when there is nothing to list. An empty list can be a real
+ * answer ("everything sold"), so "no sales yet" is kept for a company with none.
+ */
+export function emptyAnswer(name: QuestionName, year: number | null, sales: { ever: boolean; inPeriod: boolean }): string {
+  if (!sales.ever) return "Your company has no sales recorded yet.";
+  const inYear = year === null ? "" : ` in ${year}`;
+  const noneInPeriod = `There were no sales${inYear}. Try another year, or leave the year out for all time.`;
+  if (!sales.inPeriod) return noneInPeriod;
+  if (name === "products_never_sold") return `Good news: every product sold at least once${inYear}.`;
+  if (name === "price_changes") return `No product was sold at more than one price${inYear}.`;
+  return noneInPeriod;
+}
+
 /**
  * The questions compare_designs accepts: exactly those with a flat-table
  * version (a test checks the two lists agree). Written out, rather than

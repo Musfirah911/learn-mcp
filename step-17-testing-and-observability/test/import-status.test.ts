@@ -75,11 +75,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const NO_IMPORT = "You haven't imported any orders yet, so there is nothing to check. When you have a CSV file of orders, I can import it for you.";
+
 describe("get_import_status", () => {
   it("says so when the user has started no import", async () => {
     const result = await statusOf(owner);
-    expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toBe("You haven't started an import yet. Start one with bulk_import_orders.");
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]!.text).toBe(NO_IMPORT);
+    expect(result.structuredContent).toMatchObject({ state: "none", finished: true, import_id: null, total_rows: 0 });
   });
 
   it("follows an import from running to finished, and keeps the list of failures short", async () => {
@@ -141,7 +144,7 @@ describe("get_import_status", () => {
       expect(theirs.content[0]!.text).toBe(notFound(importId));
       expect((await statusOf(who, { import_id: unknownId })).content[0]!.text).toBe(notFound(unknownId));
       // "My most recent import" is never someone else's.
-      expect((await statusOf(who)).content[0]!.text).toBe("You haven't started an import yet. Start one with bulk_import_orders.");
+      expect((await statusOf(who)).content[0]!.text).toBe(NO_IMPORT);
     }
     expect((await statusOf(owner, { import_id: importId })).structuredContent!.import_id).toBe(importId);
   });

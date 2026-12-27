@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { type ReportStatusResult, ReportStatusResultSchema, summaryLines, yearsLabel } from "../reports/schema";
+import { type ReportStatusAnswer, ReportStatusAnswerSchema, type ReportStatusResult, summaryLines, yearsLabel } from "../reports/schema";
 import { readReport } from "../reports/store";
 import { type TaskState, reportStatusOf } from "../reports/tasks";
 import { registerTenantTool } from "../tenant/tool";
@@ -16,6 +16,24 @@ const inputSchema = z.strictObject({
 });
 
 type Status = ReportStatusResult;
+
+/** Having no report yet is an ordinary answer, not an error. */
+const NO_REPORT_TEXT = "You haven't started a report yet. Ask for a year-end sales report whenever you want one.";
+const NO_REPORT: ReportStatusAnswer = {
+  report_id: null,
+  year: null,
+  end_year: null,
+  started_at: null,
+  state: "none",
+  step: null,
+  finished: true,
+  reason: null,
+  published_at: null,
+  summary: null,
+  task_status: null,
+  message: NO_REPORT_TEXT,
+  poll_interval_ms: null,
+};
 
 /**
  * The status as a few plain sentences. `task` is the same state a task shows
@@ -58,7 +76,7 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
         "If finished is false, the report is still in progress in the background: tell the user, and check again later rather than calling in a loop. " +
         "A stopped report can't be restarted: the user starts a new one.",
       inputSchema,
-      outputSchema: ReportStatusResultSchema,
+      outputSchema: ReportStatusAnswerSchema,
       ui: { resourceUri: TASK_STATUS_URI },
       access: "read",
       untrustedText: true,
@@ -78,11 +96,10 @@ export function registerGetReportStatus(server: McpServer, env: Env): void {
         // Worker, so an ID must never reach env.SALES_REPORT unchecked.
         const report = await forTenant(env, tenant, (db) => readReport(db, tenant.orgId, tenant.userId, report_id ?? null));
         if (!report) {
-          return toolError(
-            report_id
-              ? "We couldn't find that report in your company. Check that you have the right one, or ask for your most recent report instead."
-              : "You haven't started a report yet. Ask for a year-end sales report to be started, then check on it here.",
-          );
+          if (report_id) {
+            return toolError("We couldn't find that report in your company. Check that you have the right one, or ask for your most recent report instead.");
+          }
+          return { content: [{ type: "text" as const, text: NO_REPORT_TEXT }], structuredContent: NO_REPORT };
         }
 
         // The same reading a task gets (src/reports/tasks.ts), so the progress and every reason match.

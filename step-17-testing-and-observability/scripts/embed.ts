@@ -17,7 +17,8 @@
 //     --products-only   skip the policies (and so the company IDs and the catalog check)
 //     --db <name>       backfill that one database only (shared, or an enterprise binding);
 //                       only its owner string is needed
-//     --dry-run         print what would be embedded, call Workers AI and write nothing
+//     --dry-run         print what would be loaded and embedded, and write nothing
+//                       (policies are still sent to Workers AI, which checks the token)
 // A later --env-file wins, so .env.prod's owner strings replace .env's.
 //
 // Runs on your machine as each database's OWNER role (like neon:seed), with the
@@ -128,6 +129,11 @@ try {
       splitPolicy(basename(file, ".md"), readFileSync(join(dir, file), "utf8")));
     const texts = documents.flatMap((d) => d.passages.map((p) => p.content));
     const vectors = await embedRest(texts);
+
+    if (dryRun) {
+      console.log(`Dry run, nothing written. ${orgId} (${describeDatabase(database)}) would get: ${documents.map((d) => d.documentId).join(", ")} (${texts.length} passages)`);
+      continue;
+    }
 
     const client = database.name === SHARED ? sharedClient : await connect(database);
     if (client !== sharedClient) opened.push(client);

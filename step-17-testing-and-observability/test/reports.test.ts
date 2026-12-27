@@ -584,8 +584,9 @@ describe("start_sales_report", () => {
   it("says so when there is no report to check", async () => {
     const { user } = await adminWithCompany("report-none@example.com");
     const result = await callToolAs(user.accessToken, "get_report_status", {});
-    expect(result.isError).toBe(true);
+    expect(result.isError, text(result)).toBeFalsy();
     expect(text(result)).toMatch(/haven't started a report yet/);
+    expect(result.structuredContent).toMatchObject({ state: "none", finished: true, report_id: null });
   });
 });
 

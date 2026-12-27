@@ -222,6 +222,24 @@ export const ReportStatusResultSchema = z.object({
 
 export type ReportStatusResult = z.infer<typeof ReportStatusResultSchema>;
 
+const report = ReportStatusResultSchema.shape;
+
+/**
+ * get_report_status's output: a report, or state "none" (with no report's
+ * details) when the user hasn't started one. Kept apart so the widget, tasks and
+ * cancel_sales_report still deal only with real reports.
+ */
+export const ReportStatusAnswerSchema = ReportStatusResultSchema.extend({
+  report_id: report.report_id.nullable(),
+  year: report.year.nullable(),
+  started_at: report.started_at.nullable(),
+  state: z.enum([...REPORT_STATUSES, "none"]).describe(`${report.state.description} none: the user hasn't started a report.`),
+  step: report.step.nullable(),
+  task_status: report.task_status.nullable(),
+});
+
+export type ReportStatusAnswer = z.infer<typeof ReportStatusAnswerSchema>;
+
 /** What a person is told when a run stopped without recording why. The raw error is never passed on. */
 export const STOPPED_UNEXPECTEDLY = "The report stopped unexpectedly, so it won't be finished. Nothing was published. Start a new report.";
 

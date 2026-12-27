@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerTenantTool } from "../tenant/tool";
 import * as z from "zod";
 import { forTenant } from "../db/client";
-import { QUESTIONS, QUESTION_NAMES, rowsAsText, runQuestion } from "../sales/questions";
+import { QUESTIONS, QUESTION_NAMES, emptyAnswer, rowsAsText, runQuestion, salesFound } from "../sales/questions";
 import { withStorage } from "./errors";
 import { rowSchema, yearSchema } from "./sales-inputs";
 
@@ -75,15 +75,17 @@ export function registerAnswerBusinessQuestion(server: McpServer, env: Env): voi
       const forYear = year ?? null;
 
       return withStorage("answer_business_question", "Try again in a moment.", async () => {
-        const { rows, truncated } = await forTenant(env, tenant, (db) =>
-          runQuestion(db, question, "normalized", tenant.orgId, forYear, rowLimit),
-        );
+        const { rows, truncated, empty } = await forTenant(env, tenant, async (db) => {
+          const answer = await runQuestion(db, question, "normalized", tenant.orgId, forYear, rowLimit);
+          // average_order_value is one row of totals even with no orders, and price_changes can be empty either way.
+          const nothing = answer.rows.length === 0 || (question === "average_order_value" && answer.rows[0]?.orders === 0);
+          // Two questions list things that need no sale in the period, so only the database can say which empty this is.
+          return { ...answer, empty: nothing ? emptyAnswer(question, forYear, await salesFound(db, tenant.orgId, forYear)) : null };
+        });
 
         const heading = `${q.title}${forYear === null ? ", all time" : `, ${forYear}`}:`;
         const text =
-          rows.length === 0
-            ? `${heading} no sales data matched. ${forYear === null ? "Your company has no sales recorded yet." : "Try another year, or leave the year out for all time."}`
-            : [heading, ...rowsAsText(q.columns, rows), ...(truncated ? [`Only the first ${rows.length} rows are shown.`] : [])].join("\n");
+          empty ?? [heading, ...rowsAsText(q.columns, rows), ...(truncated ? [`Only the first ${rows.length} rows are shown.`] : [])].join("\n");
 
         return {
           content: [{ type: "text" as const, text }],

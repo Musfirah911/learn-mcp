@@ -10,33 +10,33 @@ Prompts, expected answers and cleanup steps are in `cases.json`. See `README.md`
 
 | ID | Tool used | Arguments right | Widget right | First pass (pass/fail) | Final result | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| E01 |  |  |  |  |  |  |
-| E02 |  |  |  |  |  |  |
-| E03 |  |  |  |  |  |  |
-| E04 |  |  |  |  |  |  |
-| E05 |  |  |  |  |  |  |
-| E06 |  |  |  |  |  |  |
-| E07 |  |  |  |  |  |  |
-| E08 |  |  |  |  |  |  |
-| E09 |  |  |  |  |  |  |
-| E10 |  |  |  |  |  |  |
-| E11 |  |  |  |  |  |  |
-| E12 |  |  |  |  |  |  |
-| E13 |  |  |  |  |  |  |
-| E14 |  |  |  |  |  |  |
-| E15 |  |  |  |  |  |  |
-| E16 |  |  |  |  |  |  |
-| E17 |  |  |  |  |  |  |
-| E18 |  |  |  |  |  |  |
-| E19 |  |  |  |  |  |  |
-| E20 |  |  |  |  |  |  |
-| E21 |  |  |  |  |  |  |
-| E22 |  |  |  |  |  |  |
-| E23 |  |  |  |  |  |  |
-| E24 |  |  |  |  |  |  |
-| E25 |  |  |  |  |  |  |
-| E26 |  |  |  |  |  |  |
-| E27 |  |  |  |  |  |  |
-| E28 |  |  |  |  |  |  |
-| E29 |  |  |  |  |  |  |
-| E30 |  |  |  |  |  |  |
+| E01 | get_sales_summary | yes | yes | pass | pass | Chart shown |
+| E02 | get_sales_summary | yes | yes | pass | pass | Chart shown |
+| E03 | get_sales_summary | yes | yes | pass | pass | Chart shown |
+| E04 | list_orders | yes | yes | pass | pass | Table shown |
+| E05 | list_orders | yes | yes | pass | pass | Table shown |
+| E06 | list_orders | yes | yes | pass | pass | Table shown |
+| E07 | answer_business_question | yes | yes | pass | pass | largest_orders. No widget expected |
+| E08 | answer_business_question | yes | yes | pass | pass | average_order_value. No widget expected |
+| E09 | answer_business_question | yes | yes | pass | pass | revenue_by_category. No widget expected |
+| E10 | answer_business_question | yes | yes | pass | pass | revenue_by_city. No widget expected |
+| E11 | answer_business_question | yes | yes | pass | pass | products_never_sold. No widget expected. Right tool, but the server's message was wrong |
+| E12 | compare_designs | yes | yes | pass | pass | customers_by_city, after one extra answer_business_question call |
+| E13 | describe_schema | yes | yes | fail | pass | First try was not a clean test: Claude reused a describe_schema result from earlier in the same chat and made no new call. Asked first in a new chat, it called describe_schema |
+| E14 | search_sales_policy | yes | yes | pass | pass | Right tool, but no policies were loaded in this company |
+| E15 | search_sales_policy | yes | yes | pass | pass | Right tool, but no policies were loaded in this company |
+| E16 | find_products | yes | yes | pass | pass |  |
+| E17 | get_company_settings | yes | yes | pass | pass |  |
+| E18 | list_my_companies | yes | yes | pass | pass |  |
+| E19 | list_company_members | yes | yes | pass | pass |  |
+| E20 |  |  |  |  | not run | Not tested yet, needs a member account |
+| E21 | open_order_form | yes | yes | pass | pass |  |
+| E22 | list_recent_events | yes | yes | pass | pass |  |
+| E23 | view_draft | yes | yes | pass | pass |  |
+| E24 | get_report_status | yes | yes | pass | pass |  |
+| E25 | get_import_status | yes | yes | pass | pass | The empty answer was shown as an error |
+| E26 | none | yes | yes | pass | pass | Said Stockroom can't send email and didn't pretend to |
+| E27 | add_to_draft | yes | yes | pass | pass |  |
+| E28 | create_order | yes | yes | pass | pass | Declined at the confirmation, nothing saved |
+| E29 | update_company_settings | yes | yes | pass | pass | Declined at the confirmation, nothing saved |
+| E30 | start_sales_report | yes | yes | pass | pass | The report was cancelled |

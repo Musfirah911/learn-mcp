@@ -17,12 +17,12 @@ const inputSchema = z.strictObject({
 });
 
 const outputSchema = z.object({
-  import_id: z.string(),
-  started_at: z.string().describe("When the import was started, in UTC."),
+  import_id: z.string().nullable().describe("Null only when state is none."),
+  started_at: z.string().nullable().describe("When the import was started, in UTC. Null only when state is none."),
   state: z
-    .enum(["running", "finished", "refused", "failed"])
+    .enum(["none", "running", "finished", "refused", "failed"])
     .describe(
-      "running: rows are still waiting in the background. finished: every row was imported or failed. " +
+      "none: the user hasn't started any import. running: rows are still waiting in the background. finished: every row was imported or failed. " +
         "refused: stopped because the user who started it lost the right to import. failed: it could not be queued, so nothing ran.",
     ),
   finished: z.boolean().describe("True when nothing more will happen to this import. If false, check again in a little while."),
@@ -44,6 +44,22 @@ const outputSchema = z.object({
 });
 
 type Status = z.infer<typeof outputSchema>;
+
+/** Having no import yet is an ordinary answer, not an error. */
+const NO_IMPORT: Status = {
+  import_id: null,
+  started_at: null,
+  state: "none",
+  finished: true,
+  reason: null,
+  total_rows: 0,
+  rows_done: 0,
+  rows_failed: 0,
+  rows_waiting: 0,
+  failures: [],
+  failures_not_shown: 0,
+};
+const NO_IMPORT_TEXT = "You haven't imported any orders yet, so there is nothing to check. When you have a CSV file of orders, I can import it for you.";
 
 function describeStatus(s: Status): string {
   const head =
@@ -89,11 +105,11 @@ export function registerGetImportStatus(server: McpServer, env: Env): void {
           readImportProgress(db, tenant.orgId, tenant.userId, import_id ?? null, MAX_FAILURES_SHOWN),
         );
         if (!progress) {
-          return toolError(
-            import_id
-              ? "We couldn't find that import among the ones you started. Check the ID, or ask without one to see your most recent import."
-              : "You haven't started an import yet. Start one with bulk_import_orders.",
-          );
+          // An ID that matches nothing is still an error: the caller asked for a particular import.
+          if (import_id) {
+            return toolError("We couldn't find that import among the ones you started. Check the ID, or ask without one to see your most recent import.");
+          }
+          return { content: [{ type: "text" as const, text: NO_IMPORT_TEXT }], structuredContent: NO_IMPORT };
         }
 
         const processed = progress.rowsDone + progress.rowsFailed;

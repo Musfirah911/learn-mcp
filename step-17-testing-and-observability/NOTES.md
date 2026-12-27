@@ -1,5 +1,7 @@
 # Step 17 notes
 
+Live MCP URL: https://learn-mcp-step-17.mirealliora.workers.dev/mcp
+
 ## Deploy (not done yet)
 
 1. Create the dead-letter queue first, then the import queue:
