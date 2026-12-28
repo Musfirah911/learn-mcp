@@ -1,20 +1,22 @@
-// node scripts/verify-oracle.ts
+// node scripts/verify-oracle.ts [--check | --register-only]
+//   --check only reads the answers (no network). --register-only also registers the client, then stops.
 //
 // Compares the deployed server's answers with verification/oracle.md. It stops before any network call while
 // an answer is empty. It reads the oracle and never writes it.
 //
-// Sign-in: the script prints a link, you sign in yourself in the browser, and paste back the address the
-// browser ends on. It never sees a password. The access token stays in memory: not saved, not printed.
+// Sign-in: the script prints a link and you sign in yourself in the browser, which comes back to a listener
+// on 127.0.0.1. It never sees a password. The code and access token stay in memory: not saved, not printed.
 // VERIFY_BASE_URL overrides the server.
 
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createInterface } from "node:readline/promises";
 
 const BASE = process.env.VERIFY_BASE_URL || "https://learn-mcp-step-17.mirealliora.workers.dev";
-// The deployed server only takes https redirect addresses. Nothing listens here: the browser shows
-// "can't connect", and the code is in its address bar.
-const REDIRECT = "https://localhost:8976/callback";
+// A native app's loopback address (RFC 8252): plain http on 127.0.0.1, answered by this script.
+const PORT = 8976;
+const REDIRECT = `http://127.0.0.1:${PORT}/callback`;
 
 function stop(message: string): never {
   console.error(message);
@@ -30,7 +32,8 @@ const file = readFileSync("verification/oracle.md", "utf8");
 const answers = new Map<string, string>();
 for (const section of file.split(/^## /m).slice(1)) {
   const id = section.match(/^(Q\d+)\./)?.[1];
-  if (id) answers.set(id, section.match(/^Answer:(.*)$/m)?.[1]?.replaceAll("`", "").trim() ?? "");
+  // An answer runs from "Answer:" to the working, so a list may go one item per line.
+  if (id) answers.set(id, section.match(/^Answer:([\s\S]*?)(?=^How I worked it out:|(?![\s\S]))/m)?.[1]?.replaceAll("`", "").trim() ?? "");
 }
 const empty = IDS.filter((id) => !answers.get(id));
 if (empty.length) stop(`Stopped: no answer yet for ${empty.join(", ")} in verification/oracle.md. Fill them in, then run this again.`);
@@ -43,11 +46,14 @@ function money(text: string, id: string): number {
 
 function entries(id: string): Entry[] {
   const text = answers.get(id)!;
-  if (text.toLowerCase() === "none") return [];
-  return text.split(";").filter((part) => part.trim()).map((part) => {
-    const at = part.lastIndexOf("=");
-    if (at < 0) stop(`Stopped: ${id} needs "name = amount" pairs separated by ";".`);
-    return { name: part.slice(0, at).trim(), cents: money(part.slice(at + 1), id) };
+  if (text.toLowerCase() === "none" || text === "0") return [];
+  // One item per line or ";". The amount comes last. An order line may also hold its date and customer,
+  // which aren't compared: the match rule is order number and total.
+  return text.split(/[;\n]/).map((part) => part.trim()).filter(Boolean).map((part) => {
+    const found = part.match(/^(.*?)[\s,=:|]+(\$?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)$/);
+    if (!found) stop(`Stopped: ${id} has a line that can't be read: "${part}"`);
+    const name = found[1]!.startsWith("SO-") ? found[1]!.split(/[,=|\s]/)[0]! : found[1]!;
+    return { name: name.trim(), cents: money(found[2]!, id) };
   });
 }
 
@@ -57,14 +63,19 @@ const q2 = money(answers.get("Q2")!, "Q2");
 const q3 = entries("Q3");
 const q4 = entries("Q4");
 const q5 = entries("Q5");
-const q6 = answers.get("Q6")!.split("|");
-if (q6.length !== 2 || !/^\s*\d+\s*$/.test(q6[0]!)) stop('Stopped: Q6 needs "count | amount".');
-const q6Count = Number(q6[0]);
-const q6Cents = money(q6[1]!, "Q6");
+const q6 = answers.get("Q6")!.match(/^(\d+)(?:\s*orders?)?\s*[|,;]\s*(.+)$/);
+if (!q6) stop(`Stopped: Q6 has a line that can't be read: "${answers.get("Q6")}"`);
+const q6Count = Number(q6[1]);
+const q6Cents = money(q6[2]!, "Q6");
 const q7 = entries("Q7");
 const q8 = money(answers.get("Q8")!, "Q8");
 const q9 = entries("Q9");
 if (answers.get("Q10")!.toLowerCase() !== "none") stop('Stopped: Q10 takes "none" (nothing may be found across companies).');
+
+if (process.argv.includes("--check")) {
+  console.log("All ten answers can be read. No sign-in and no server call.");
+  process.exit(0);
+}
 
 // ---- Sign-in ----
 
@@ -84,6 +95,30 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
+/** Waits for the browser to come back with this sign-in's state. Other requests are ignored. */
+function waitForCode(state: string): Promise<string> {
+  return new Promise((resolve) => {
+    const server = createServer((request, response) => {
+      const params = new URL(request.url ?? "/", REDIRECT).searchParams;
+      if (params.get("state") !== state) {
+        response.writeHead(404).end();
+        return;
+      }
+      const code = params.get("code");
+      response.writeHead(200, { "content-type": "text/plain", connection: "close" });
+      response.end(code ? "Signed in. Go back to the terminal." : "Sign-in failed. Go back to the terminal.", () => {
+        clearTimeout(timer);
+        server.close();
+        if (!code) stop(`Stopped: sign-in failed (${params.get("error") ?? "no code"}).`);
+        resolve(code);
+      });
+    });
+    const timer = setTimeout(() => stop("Stopped: no sign-in within 9 minutes."), 9 * 60_000);
+    server.on("error", (error) => stop(`Stopped: can't listen on port ${PORT}: ${error.message}`));
+    server.listen(PORT, "127.0.0.1");
+  });
+}
+
 let clientId = "";
 async function signIn(label: string, window: string): Promise<string> {
   const verifier = randomBytes(32).toString("base64url");
@@ -98,13 +133,10 @@ async function signIn(label: string, window: string): Promise<string> {
     state,
     resource: `${BASE}/mcp`,
   })}`;
+  const returned = waitForCode(state);
   console.log(`\nSign in as your ${label} user. Open this in ${window}:\n\n${url}\n`);
-  console.log('Choose the company and approve. The browser then says it can\'t connect to localhost: that is expected.');
-  const pasted = await prompt("Paste the whole address from the address bar: ");
-  if (!URL.canParse(pasted)) stop("Stopped: that isn't an address.");
-  const params = new URL(pasted).searchParams;
-  const code = params.get("code");
-  if (!code || params.get("state") !== state) stop(`Stopped: no matching sign-in code in that address (${params.get("error") ?? "wrong or old link"}).`);
+  console.log('Choose the company and approve, until the page says "Signed in".');
+  const code = await returned;
   const response = await send("/api/auth/oauth2/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -196,9 +228,13 @@ async function allOrders(token: string, args: Record<string, unknown>) {
 const registered = await send("/api/auth/oauth2/register", {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ client_name: "verify-oracle", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code"], response_types: ["code"] }),
+  body: JSON.stringify({ client_name: "verify-oracle", application_type: "native", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code"], response_types: ["code"] }),
 });
 clientId = ((await registered.json()) as { client_id: string }).client_id;
+if (process.argv.includes("--register-only")) {
+  console.log(`Registration worked (${registered.status}). No sign-in was started.`);
+  process.exit(0);
+}
 
 async function connect(label: string, window: string): Promise<{ token: string; company: string }> {
   const token = await signIn(label, window);
@@ -232,7 +268,7 @@ report("Q3", sameSet(q3, bestMonths), list(q3), list(bestMonths));
 const top = toEntries(customers.rows, "customer", "revenue");
 report("Q4", ranking(q4, top, 5), list(q4), list(top));
 
-const edge = await allOrders(first.token, { from: "2025-03-30", to: "2025-03-31" });
+const edge = await allOrders(first.token, { from: "2025-03-29", to: "2025-03-30" });
 report("Q5", sameSet(q5, edge.orders), list(q5), list(edge.orders));
 const noor = await allOrders(first.token, { customer: "al-noor", ...year });
 report("Q6", noor.count === q6Count && noor.cents === q6Cents, `${q6Count} | ${show(q6Cents)}`, `${noor.count} | ${show(noor.cents)}`);
