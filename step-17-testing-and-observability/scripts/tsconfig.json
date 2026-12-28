@@ -28,6 +28,7 @@
     "./sso-provider-row.ts",
     "./build-widgets.ts",
     "./verify-oracle.ts",
+    "./verify-browser.ts",
     "../db/**/*.ts",
     "../test/global/**/*.ts",
     "../test/provided-context.d.ts"

@@ -6,7 +6,7 @@ The answers here are compared with the deployed server by `scripts/verify-oracle
 - **Companies:** "first company" and "second company" are my two test companies. Both hold the same 2025 sample data, so the cross-tenant case uses an order that only the second company has.
 - **Rule:** an answer is never changed to match the server. A mismatch is listed first, then I decide whether the oracle or the code is wrong.
 
-Checked by Musfirah Tabassum: 
+Checked by: Musfirah Tabassum, 28 December 2026 
 
 ## Match rule
 
