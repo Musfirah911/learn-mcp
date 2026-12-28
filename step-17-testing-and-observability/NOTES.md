@@ -40,7 +40,7 @@ After removing that line the check passed again, and `git diff` of the tool file
 
 **What it does now:** an app that can't show a form gets a link to a page on our own site. I sign in there, read the exact details and choose Approve or Don't approve. The model gets nothing it can use to confirm. Claude's form works as before. `approve_report` now asks too.
 
-**Not deployed yet.** After deploying, reconnect ChatGPT so it drops the old `confirmation_token` argument, then check by hand:
+**Deployed on 27 December 2026 and tested in ChatGPT on 28 December.** After a deploy like this, reconnect ChatGPT so it drops the old `confirmation_token` argument, then check by hand:
 
 1. Ask for a Metro DIY order. ChatGPT should give a link. Say "yes, go ahead" in the chat without opening it: no order is saved.
 2. Open the link and choose **Don't approve**. Ask ChatGPT to try again: it is refused, and no order is saved.
@@ -52,3 +52,15 @@ After removing that line the check passed again, and `git diff` of the tool file
 An account created from the invitation link no longer gets a company of its own: it joins only the inviting company, when it accepts. The server checks the invitation in D1 (pending, not expired, same email); the browser only sends its ID.
 
 **Verifying an invited email is still done by hand**, because the server sends no email. Until an operator marks the address verified, the person can neither accept nor decline. If the invitation expires (48 hours), is declined or is cancelled, their next connection gives them their own company. An account created from the ordinary sign-in page still gets its own company, invited or not.
+
+## Practice Question
+
+Answers: 1B, 2C, 3B, 4D, 5A, 6D, 7C, 8A, 9A, 10D, 11C, 12A, 13D, 14B, 15C
+
+## Reflection
+
+**What I learned:** Passing tests doesn't mean the app is safe. All my tests were green, but when I used the real app in ChatGPT, I said no to an order and it was saved anyway. I also learned what each check is for: tests catch broken code, evals show if the AI picks the right tool, logs show what really happened, and my own answers prove the numbers are right.
+
+**What was hard and how I got past it:** Testing 30 questions by hand in both Claude and ChatGPT was tiring, and at first I marked some as passed that hadn't really passed. The logs showed me the truth, so I corrected my results and tested those again. The order problem was the hardest one. I fixed it so only a signed-in person can approve on Stockroom's own page, and then I tried yes, no and approve again in ChatGPT to be sure.
+
+**What I will learn next on my own:** I want to get better at SQL, so I can write my own queries to check business numbers without help. I also want to learn to read traces, so I can find out quickly why something is slow.
