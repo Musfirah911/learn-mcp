@@ -179,6 +179,10 @@ const select = document.getElementById("company");
 fetch("/api/auth/organization/list", { credentials: "same-origin" })
   .then((r) => r.json())
   .then((companies) => {
+    if (companies.length === 0) {
+      document.getElementById("continue").disabled = true;
+      return showError("You aren't in a company yet. If you were invited, open your invitation link and accept it (your email address must be verified first: ask Stockroom support), then connect your AI app again. If the invitation expires or is cancelled, you get a company of your own the next time you connect.");
+    }
     for (const company of companies) {
       const option = document.createElement("option");
       option.value = company.id;
@@ -280,7 +284,7 @@ async function api(path, body) {
   if (!response.ok) {
     const code = (data && data.code) || "";
     if (code.includes("EMAIL_VERIFICATION")) {
-      throw new Error("Your email address isn't verified yet, so you can't accept. Stockroom sends no email: ask Stockroom support to verify your address, then reload this page.");
+      throw new Error("Your email address isn't verified yet, so you can't accept or decline. Stockroom sends no email: ask Stockroom support to verify your address, then reload this page. If you never accept, the invitation expires 48 hours after it was sent; connect your AI app after that and you get a company of your own.");
     }
     if (code === "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION") {
       throw new Error("This invitation is for a different email address. Sign out and sign in with the address it was sent to.");
@@ -323,7 +327,7 @@ document.getElementById("form").addEventListener("submit", async (event) => {
 document.getElementById("sign-up").addEventListener("click", async () => {
   const name = document.getElementById("name").value.trim();
   if (!name) return showError("Enter your name to create an account.");
-  try { await api("/sign-up/email", { ...credentials(), name }); location.reload(); } catch (e) { showError(e.message); }
+  try { await api("/sign-up/email", { ...credentials(), name, invitationId }); location.reload(); } catch (e) { showError(e.message); }
 });
 document.getElementById("sign-out").addEventListener("click", async () => {
   await api("/sign-out", {}).catch(() => {});
@@ -333,11 +337,11 @@ const finish = (message) => { show("invitation", false); document.getElementById
 document.getElementById("accept").addEventListener("click", async () => {
   try {
     await api("/organization/accept-invitation", { invitationId });
-    finish("You joined " + document.getElementById("company").textContent + ". To use it from your AI app, disconnect and connect the app again, and choose this company when you sign in.");
+    finish("You joined " + document.getElementById("company").textContent + ". To use it from your AI app, disconnect and connect the app again. If you're asked, choose this company.");
   } catch (e) { showError(e.message); }
 });
 document.getElementById("reject").addEventListener("click", async () => {
-  try { await api("/organization/reject-invitation", { invitationId }); finish("You declined the invitation."); } catch (e) { showError(e.message); }
+  try { await api("/organization/reject-invitation", { invitationId }); finish("You declined the invitation. If you have no other company, connect your AI app and you get a company of your own."); } catch (e) { showError(e.message); }
 });
 load();`,
   },

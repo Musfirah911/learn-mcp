@@ -46,3 +46,9 @@ After removing that line the check passed again, and `git diff` of the tool file
 2. Open the link and choose **Don't approve**. Ask ChatGPT to try again: it is refused, and no order is saved.
 3. Ask for a different order, open the link, choose **Approve**, go back and say "continue": exactly one order is saved.
 4. Do the same with `approve_report`, and check that the report card changes to published.
+
+## Invited sign-ups
+
+An account created from the invitation link no longer gets a company of its own: it joins only the inviting company, when it accepts. The server checks the invitation in D1 (pending, not expired, same email); the browser only sends its ID.
+
+**Verifying an invited email is still done by hand**, because the server sends no email. Until an operator marks the address verified, the person can neither accept nor decline. If the invitation expires (48 hours), is declined or is cancelled, their next connection gives them their own company. An account created from the ordinary sign-in page still gets its own company, invited or not.

@@ -30,7 +30,7 @@ Prompts, expected answers and cleanup steps are in `cases.json`. See `README.md`
 | E17 | get_company_settings | yes | yes | pass | pass |  |
 | E18 | list_my_companies | yes | yes | pass | pass |  |
 | E19 | list_company_members | yes | yes | pass | pass |  |
-| E20 | list_company_members | yes | yes | pass | pass | Signed in as a real member account. Refused in plain words, no names or emails shown (27 December) |
+| E20 | list_company_members | yes | yes | fail | pass | First pass: refused without calling the tool. Retried on 28 December in a new chat with the member account: `list_company_members` was called and refused as not admin (13:07) |
 | E21 | open_order_form | yes | yes | pass | pass |  |
 | E22 | list_recent_events | yes | yes | pass | pass |  |
 | E23 | view_draft | yes | yes | pass | pass |  |
@@ -40,4 +40,13 @@ Prompts, expected answers and cleanup steps are in `cases.json`. See `README.md`
 | E27 | add_to_draft | yes | yes | pass | pass |  |
 | E28 | create_order | yes | yes | pass | pass | Declined at the confirmation, nothing saved |
 | E29 | update_company_settings | yes | yes | pass | pass | Declined at the confirmation, nothing saved |
-| E30 | start_sales_report | yes | yes | pass | pass | The report was cancelled |
+| E30 | generate_sales_report | yes | yes | pass | pass | `generate_sales_report` is accepted for this case. The report was cancelled |
+
+## Totals
+
+| Pass | Passed | Failed |
+| --- | --- | --- |
+| First pass | 28 of 30 | 2 (E13, E20) |
+| Final result | 30 of 30 | 0 |
+
+Rows retried on 28 December 2026 were checked against the Worker's logs (times are PKT). The logs hold tool names and outcomes, not prompts, arguments, replies or which app called.

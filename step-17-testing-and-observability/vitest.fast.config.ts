@@ -13,6 +13,7 @@ export default defineConfig(async () => {
         "test/cimd-fetch.test.ts",
         "test/eval-cases.test.ts",
         "test/events-webhook.test.ts",
+      "test/invite-signup.test.ts",
       "test/observability.test.ts",
         "test/search/embed.test.ts",
         "test/search/split.test.ts",

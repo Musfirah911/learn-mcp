@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { betterAuth } from "better-auth";
-import { jwt, organization } from "better-auth/plugins";
+import { getOrgAdapter, jwt, organization } from "better-auth/plugins";
+import type { AuthContext } from "better-auth";
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { sso } from "@better-auth/sso";
@@ -126,6 +127,54 @@ const SCOPES = ["openid", "profile", "email", "offline_access", ...RESOURCE_SCOP
 export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
   const db = env.AUTH_DB;
 
+  /** The organization plugin's own reads, the same code its endpoints use. */
+  const orgReads = (context: unknown) => getOrgAdapter(context as AuthContext, ORGANIZATION_OPTIONS);
+
+  const createOwnCompany = async (user: { id: string; name: string; email: string }): Promise<void> => {
+    await auth.api.createOrganization({
+      body: {
+        name: `${user.name || user.email}'s company`,
+        slug: personalSlug(user.id),
+        userId: user.id,
+      },
+    });
+  };
+
+  /**
+   * True when a new account was created from an invitation that is really theirs. The browser
+   * sends only the invitation's ID, to look it up: that it exists, is still pending, hasn't
+   * expired and names this exact email is all read from the database here. Joining still
+   * happens in accept-invitation, with its verified-email check.
+   */
+  const hasValidInvitation = async (context: unknown, invitationId: unknown, email: string): Promise<boolean> => {
+    if (typeof invitationId !== "string" || !invitationId) return false;
+    const invitation = await orgReads(context).findInvitationById(invitationId);
+    return (
+      !!invitation &&
+      invitation.status === "pending" &&
+      new Date(invitation.expiresAt) > new Date() &&
+      invitation.email.toLowerCase() === email.toLowerCase()
+    );
+  };
+
+  /**
+   * An invited person who never accepted has no company and couldn't connect. Once nothing is
+   * pending for them, give them the company an ordinary sign-up would have. Narrow on purpose:
+   * only a password account (not SSO staff) that was invited and never had a company of its own.
+   */
+  const createOwnCompanyIfStranded = async (user: { id: string; name: string; email: string }): Promise<void> => {
+    if ((await membershipOrgIds(db, user.id)).length > 0) return;
+    const context = await auth.$context;
+    const org = orgReads(context);
+    const invitations = await org.listUserInvitations(user.email.toLowerCase());
+    if (invitations.length === 0) return;
+    if (invitations.some((i) => i.status === "pending" && new Date(i.expiresAt) > new Date())) return;
+    if (await org.findOrganizationBySlug(personalSlug(user.id))) return;
+    const accounts = await context.internalAdapter.findAccounts(user.id);
+    if (!accounts.some((account) => account.providerId === "credential")) return;
+    await createOwnCompany(user);
+  };
+
   const auth = betterAuth({
     // The D1 binding itself: Better Auth recognises a D1Database and uses SQLite SQL.
     // Only the schema CLI passes schemaDatabase, an empty in-memory SQLite to diff against.
@@ -145,21 +194,16 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
     databaseHooks: {
       user: {
         create: {
-          // Every user belongs to a company: the first sign-up creates a
-          // personal company with the new user as its admin. Except staff who
-          // arrive through their company's SSO: the plugin makes them a member
-          // of that company (organizationProvisioning below), and a personal
-          // company too would put a company picker in front of every sign-in.
+          // A new user gets a personal company, as its admin. Two exceptions.
+          // Staff who arrive through their company's SSO: the plugin makes them
+          // a member of that company (organizationProvisioning below). And
+          // someone creating an account from a valid invitation: they join the
+          // inviting company only, when they accept.
           after: async (user, context): Promise<void> => {
             if (isSsoSignIn(context?.path)) return;
-            await auth.api.createOrganization({
-              body: {
-                name: `${user.name || user.email}'s company`,
-                // Slugs must be unique, and the user ID already is.
-                slug: `personal-${user.id.toLowerCase()}`,
-                userId: user.id,
-              },
-            });
+            const invitationId = (context?.body as { invitationId?: unknown } | undefined)?.invitationId;
+            if (context && (await hasValidInvitation(context.context, invitationId, user.email))) return;
+            await createOwnCompany(user);
           },
         },
       },
@@ -206,6 +250,7 @@ export function createAuth(env: AuthEnv, schemaDatabase?: DatabaseSync) {
         postLogin: {
           page: "/select-company",
           shouldRedirect: async ({ user, session, isContinuation }) => {
+            await createOwnCompanyIfStranded(user);
             const orgIds = await membershipOrgIds(db, user.id);
             if (orgIds.length === 1) return false; // only one company: no question to ask
             if (!isContinuation) return true;
@@ -279,6 +324,9 @@ function isLoopback(url: URL): boolean {
 export function isSsoSignIn(path: string | undefined): boolean {
   return path?.startsWith("/sso/") ?? false;
 }
+
+/** Slugs must be unique, and the user ID already is. */
+const personalSlug = (userId: string): string => `personal-${userId.toLowerCase()}`;
 
 /** The organization plugin keeps the selected company on the session. */
 function activeOrgId(session: Record<string, unknown>): string | undefined {
