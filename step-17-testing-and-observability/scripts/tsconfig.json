@@ -27,6 +27,7 @@
     "./sso-link.ts",
     "./sso-provider-row.ts",
     "./build-widgets.ts",
+    "./verify-oracle.ts",
     "../db/**/*.ts",
     "../test/global/**/*.ts",
     "../test/provided-context.d.ts"
