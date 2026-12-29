@@ -1,0 +1,1 @@
+.use-sticky-header-module_oEOEgW_stickyHeader{z-index:var(--sticky-header-zIndex,var(--zIndex-sticky));background-color:var(--bgColor-default);transition:background-color .2s ease-in-out,box-shadow .2s ease-in-out;position:sticky;top:calc(var(--base-sticky-header-height,0px) + var(--sticky-header-extra-offset,0px))!important}
