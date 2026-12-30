@@ -1,0 +1,7 @@
+.field { margin: 0 0 12px; }
+.line { display: flex; gap: 8px; margin: 0 0 8px; align-items: center; }
+.line select { flex: 1; min-width: 0; }
+.line input { width: 90px; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.done { margin: 8px 0 0; font-weight: 600; }
+select, input { max-width: 100%; }

@@ -1,0 +1,17 @@
+{
+  "floors": { "foundInTopThree": 10, "abstainedCorrectly": 2 },
+  "questions": [
+    { "company": "shared", "question": "How big a discount can a salesperson give on an order without asking anyone?", "expect": [{ "document": "discounts", "line": 4 }] },
+    { "company": "shared", "question": "Who has to approve a discount above 10% before the quote is sent?", "expect": [{ "document": "discounts", "line": 5 }] },
+    { "company": "shared", "question": "How many days after delivery can a customer return unused goods?", "expect": [{ "document": "returns", "line": 4 }] },
+    { "company": "shared", "question": "What late fee per month is added to unpaid invoices?", "expect": [{ "document": "credit-terms", "line": 6 }] },
+    { "company": "shared", "question": "Who may raise a customer's credit limit?", "expect": [{ "document": "credit-terms", "line": 9 }] },
+    { "company": "shared", "question": "What is the office wifi password?", "expect": "abstain" },
+    { "company": "enterprise", "question": "How big a discount can a salesperson give on an order without asking anyone?", "expect": [{ "document": "discounts", "line": 4 }] },
+    { "company": "enterprise", "question": "How many days does a contract customer have to pay an invoice?", "expect": [{ "document": "credit-terms", "line": 4 }] },
+    { "company": "enterprise", "question": "How many days after delivery can unused goods be returned?", "expect": [{ "document": "returns", "line": 4 }] },
+    { "company": "enterprise", "question": "What number does a customer need before sending goods back as a return?", "expect": [{ "document": "returns", "line": 8 }] },
+    { "company": "enterprise", "question": "Who can raise a customer's credit limit?", "expect": [{ "document": "credit-terms", "line": 9 }] },
+    { "company": "enterprise", "question": "What is the dress code for the office?", "expect": "abstain" }
+  ]
+}

@@ -1,0 +1,9 @@
+.controls { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
+.controls label { margin: 0; }
+svg { width: 100%; height: auto; display: block; margin: 0 0 12px; }
+/* Bars are filled from the host's accent, with a stroke and a printed value so the chart never relies on colour alone. */
+.bar { fill: var(--color-background-info, #cfe1ff); stroke: var(--color-text-info, #1a56db); stroke-width: 1.5; }
+.axis, .label, .value { fill: var(--text); font: 12px var(--font); }
+.axis { stroke: var(--border); }
+.value { font-weight: 600; }
+caption { text-align: left; color: var(--text-muted); padding: 4px 0; caption-side: bottom; }

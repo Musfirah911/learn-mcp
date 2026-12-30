@@ -1,0 +1,17 @@
+{
+  "date": "YYYY-MM-DD",
+  "app": "Claude (claude.ai) or Claude Desktop, and the model",
+  "commit": "hash of the commit that was on staging",
+  "results": [
+    { "id": "E01", "pass": false },
+    { "id": "E04", "pass": false },
+    { "id": "E08", "pass": false },
+    { "id": "E14", "pass": false },
+    { "id": "E16", "pass": false },
+    { "id": "E17", "pass": false },
+    { "id": "E19", "pass": false },
+    { "id": "E21", "pass": false },
+    { "id": "E26", "pass": false },
+    { "id": "E28", "pass": false }
+  ]
+}

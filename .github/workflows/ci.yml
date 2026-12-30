@@ -2,7 +2,7 @@ name: CI
 on:
   push:
   pull_request:
-# No job here writes to the repository or deploys.
+# No job here writes to the repository. Only the step-18 deploy jobs deploy, with secrets from GitHub Environments.
 permissions:
   contents: read
 jobs:
@@ -82,3 +82,220 @@ jobs:
           console.log(r.numTotalTests + " tests, " + r.numPendingTests + " skipped, " + r.numTodoTests + " todo");
           if (!r.numTotalTests || r.numPendingTests || r.numTodoTests) process.exit(1)'
       - run: npm run eval:retrieval:ci
+
+  # ---- Step 18: test, build, deploy to staging, check, then deploy to production after approval. ----
+
+  # The same checks as step 17's job, for step 18's code.
+  step-18-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: ci-only-superuser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the architecture
+        run: bash scripts/check-architecture.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Create the database roles
+        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v owner_password=ci-only-owner -f test/global/local-roles.sql
+        env:
+          PGPASSWORD: ci-only-superuser
+      - name: Typecheck
+        run: |
+          cp .dev.vars.example .dev.vars
+          npm run build:widgets
+          npm run typecheck
+          rm .dev.vars
+      - name: Test
+        run: npm test -- --reporter=default --reporter=json --outputFile.json=test-results.json
+        env:
+          TEST_POSTGRES_URL: postgresql://neondb_owner:ci-only-owner@127.0.0.1:5432/postgres
+      - name: Fail if any test was skipped
+        run: >-
+          node -e 'const r = require("./test-results.json");
+          console.log(r.numTotalTests + " tests, " + r.numPendingTests + " skipped, " + r.numTodoTests + " todo");
+          if (!r.numTotalTests || r.numPendingTests || r.numTodoTests) process.exit(1)'
+      - run: npm run eval:retrieval:ci
+
+  # Did this push to main change step 18? Deploys only happen if it did.
+  step-18-changes:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A first push or a rewritten branch has no usable "before": treat it as changed.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- step-18-deploy-and-test; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Both builds come from one commit and one lockfile. A build is tied to its mode, so there are two.
+  # No secrets here: the repository is public, so its artifacts can be downloaded.
+  step-18-build:
+    needs: [step-08, step-17, step-18-test, step-18-changes]
+    if: needs.step-18-changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - run: npm run build:staging && tar -czf "$RUNNER_TEMP/staging.tgz" .cloudflare/output && rm -rf .cloudflare/output
+      - run: npm run build:production && tar -czf "$RUNNER_TEMP/production.tgz" .cloudflare/output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: step-18-staging
+          path: ${{ runner.temp }}/staging.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: step-18-production
+          path: ${{ runner.temp }}/production.tgz
+
+  # Deploys stay off until the repository variable STEP18_DEPLOY is "true" (plan.md lists what must exist first).
+  step-18-deploy-staging:
+    needs: step-18-build
+    if: vars.STEP18_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: step-18-deploy-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: step-18-staging
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/staging.tgz"
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          REQUEST_STATE_SECRET: ${{ secrets.REQUEST_STATE_SECRET }}
+          AUTH_DATABASE_URL: ${{ secrets.AUTH_DATABASE_URL }}
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_DATABASE_URL_ENTERPRISE_1: ${{ secrets.STAGING_DATABASE_URL_ENTERPRISE_1 }}
+          SECRET_NAMES: BETTER_AUTH_SECRET REQUEST_STATE_SECRET AUTH_DATABASE_URL STAGING_DATABASE_URL STAGING_DATABASE_URL_ENTERPRISE_1
+        run: |
+          file="$RUNNER_TEMP/secrets.json"
+          trap 'rm -f "$file"' EXIT
+          node -e 'const out = {};
+            for (const n of process.env.SECRET_NAMES.split(" ")) { if (!process.env[n]) { console.error("Missing Environment secret " + n); process.exit(1); } out[n] = process.env[n]; }
+            require("fs").writeFileSync(process.argv[1], JSON.stringify(out), { mode: 0o600 });' "$file"
+          npx cf deploy --prebuilt --mode staging --provision=false --tag "${GITHUB_SHA:0:12}" --secrets-file "$file"
+
+  step-18-staging-checks:
+    needs: step-18-deploy-staging
+    runs-on: ubuntu-latest
+    environment: staging
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    env:
+      STAGING_URL: https://learn-mcp-step-18-staging.mirealliora.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Smoke test (/mcp refuses a call with no token)
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$STAGING_URL/mcp")" = 401
+      # Only the address and the test users' logins: no connection string. A failure stops the release.
+      # The users are made once, from a laptop: npm run prepare:cross-tenant.
+      - name: Cross-tenant check against staging
+        run: npm run check:cross-tenant
+        env:
+          STAGING_TEST_USERS: ${{ secrets.STAGING_TEST_USERS }}
+      - name: Eval gate
+        run: npm run evals:gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_MCP_TOKEN: ${{ secrets.EVAL_MCP_TOKEN }}
+          EVAL_MCP_URL: https://learn-mcp-step-18-staging.mirealliora.workers.dev/mcp
+
+  # The "production" Environment must require your review: that is the manual approval.
+  step-18-deploy-production:
+    needs: step-18-staging-checks
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: step-18-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: step-18-production
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/production.tgz"
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          REQUEST_STATE_SECRET: ${{ secrets.REQUEST_STATE_SECRET }}
+          SECRET_NAMES: BETTER_AUTH_SECRET REQUEST_STATE_SECRET
+        run: |
+          file="$RUNNER_TEMP/secrets.json"
+          trap 'rm -f "$file"' EXIT
+          node -e 'const out = {};
+            for (const n of process.env.SECRET_NAMES.split(" ")) { if (!process.env[n]) { console.error("Missing Environment secret " + n); process.exit(1); } out[n] = process.env[n]; }
+            require("fs").writeFileSync(process.argv[1], JSON.stringify(out), { mode: 0o600 });' "$file"
+          npx cf deploy --prebuilt --mode production --provision=false --tag "${GITHUB_SHA:0:12}" --secrets-file "$file"

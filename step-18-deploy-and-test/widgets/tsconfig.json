@@ -1,0 +1,11 @@
+{
+  // The widgets run in a browser iframe, not in the Worker, so they get the DOM lib and React's JSX.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": []
+  },
+  "include": ["./**/*.ts", "./**/*.tsx"],
+  "exclude": ["./dist"]
+}

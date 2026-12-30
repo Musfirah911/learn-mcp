@@ -1,0 +1,22 @@
+// The release gate's rules, with no I/O so test/config.test.ts can check them. evals/gate.ts reads the files.
+
+/** The manual gate when the tools are the same as step 17's: reads, a search, a refusal and a declined write. */
+export const GATE_CASES = ["E01", "E04", "E08", "E14", "E16", "E17", "E19", "E21", "E26", "E28"];
+
+/** evals/release.json: what a person saw when they ran the prompts by hand against staging. */
+export type ManualRecord = { date: string; app: string; commit: string; results: { id: string; pass: boolean }[] };
+
+/** What is wrong with a manual record. Empty when it clears the gate. */
+export function manualProblems(record: ManualRecord, allIds: string[], toolsMatchStep17: boolean): string[] {
+  const found: string[] = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(record.date ?? "")) found.push("date must be YYYY-MM-DD");
+  if (!record.app?.trim()) found.push("app is missing");
+  if (!/^[0-9a-f]{7,40}$/.test(record.commit ?? "")) found.push("commit must be the hash of the commit tested on staging");
+  const passed = new Map((record.results ?? []).map((r) => [r.id, r.pass]));
+  for (const id of toolsMatchStep17 ? GATE_CASES : allIds) {
+    if (!passed.has(id)) found.push(`${id} was not run`);
+    else if (passed.get(id) !== true) found.push(`${id} failed`);
+  }
+  for (const [id, pass] of passed) if (pass !== true && !found.includes(`${id} failed`)) found.push(`${id} failed`);
+  return found;
+}

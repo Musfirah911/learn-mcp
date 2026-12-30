@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    // Type-check only: Cloudflare's Vite plugin bundles the code, so tsc never emits files.
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    // Each file must compile on its own, because esbuild transpiles files one at a time.
+    "isolatedModules": true,
+    // src/search/*.ts is shared with the Node scripts, which need ".ts" in imports (type-check only, so this is safe).
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "forceConsistentCasingInFileNames": true,
+    // The Workers runtime types and @types/node both declare web globals (URL, crypto, ...).
+    // Skip checking declaration files so they don't clash; our own .ts files are still checked strictly.
+    "skipLibCheck": true,
+    // Worker runtime types come from `cf workers types`, plus Node's types for the built-in Node APIs.
+    "types": ["./.cloudflare/types/index.d.ts", "node"]
+  },
+  "include": ["src/**/*.ts", ".cloudflare/types/index.d.ts"]
+}
