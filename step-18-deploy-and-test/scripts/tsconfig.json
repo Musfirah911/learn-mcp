@@ -32,6 +32,7 @@
     "./verify-oracle.ts",
     "./verify-browser.ts",
     "./setup-staging.ts",
+    "./seed-staging.ts",
     "./cross-tenant-staging.ts",
     "./cross-tenant-prepare.ts",
     "./cross-tenant.ts",

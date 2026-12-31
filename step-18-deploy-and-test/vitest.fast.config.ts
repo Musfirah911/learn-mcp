@@ -19,6 +19,7 @@ export default defineConfig(async () => {
         "test/search/embed.test.ts",
         "test/search/split.test.ts",
         "test/security-caps.test.ts",
+        "test/tool-definitions.test.ts",
         "test/task-mapping.test.ts",
         "test/tenancy/helpers.test.ts",
         "test/tenancy/tool-coverage.test.ts",

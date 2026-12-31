@@ -5,36 +5,15 @@
 // It never reports an automated pass that did not happen.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { type ManualRecord, GATE_CASES, manualProblems } from "./gate-rules.ts";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { type Definitions, type ManualRecord, GATE_CASES, manualProblems, sameDefinitions } from "./gate-rules.ts";
 
-const PREVIOUS = "../step-17-testing-and-observability";
-
-// Everything that shapes what a model or a person sees of the tools.
-const TOOL_SURFACE = [
-  "src/server.ts", "src/tools", "src/skills", "skills", "src/sales", "src/widgets", "widgets",
-  "src/tenant/tool.ts", "src/reports/schema.ts", "src/events/schema.ts",
-];
-
-function files(root: string, path: string): string[] {
-  const full = `${root}/${path}`;
-  if (!existsSync(full)) return [];
-  if (!statSync(full).isDirectory()) return [path];
-  return readdirSync(full)
-    .filter((name) => name !== "dist" && name !== "node_modules")
-    .flatMap((name) => files(root, `${path}/${name}`));
-}
-
-// The step number and line endings are the only differences a copy is allowed.
-const text = (path: string) => readFileSync(path, "utf8").replaceAll("\r\n", "\n").replace(/step-1[78]/g, "step-NN");
-
+// What a client sees of the tools: step 17's, and this step's (test/tool-definitions.test.ts keeps it true).
 function toolsMatchStep17(): boolean {
-  if (!existsSync(PREVIOUS)) return false; // can't compare: ask for all 30
-  const list = (root: string) => TOOL_SURFACE.flatMap((p) => files(root, p)).sort();
-  const here = list(".");
-  if (here.join() !== list(PREVIOUS).join()) return false;
-  const versions = (root: string) => JSON.stringify((JSON.parse(readFileSync(`${root}/package.json`, "utf8")) as { dependencies: unknown }).dependencies);
-  return versions(".") === versions(PREVIOUS) && here.every((p) => text(p) === text(`${PREVIOUS}/${p}`));
+  const read = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Definitions;
+  const [before, now] = ["evals/tools.step17.json", "evals/tools.json"];
+  if (!existsSync(before!) || !existsSync(now!)) return false; // can't compare: ask for all 30
+  return sameDefinitions(read(before!), read(now!));
 }
 
 function report(line: string): void {
@@ -72,6 +51,6 @@ try {
   block(`the code changed since commit ${record.commit}, or that commit is not in this history. Run the prompts again.`);
 }
 report(
-  `Manual results accepted (not an automated run): ${same ? GATE_CASES.length : allIds.length} prompts, ` +
+  `Manual results accepted (not an automated run): ${same ? GATE_CASES.length : allIds.length} of ${allIds.length}, manual, ` +
     `${record.app}, ${record.date}, commit ${record.commit}.`,
 );

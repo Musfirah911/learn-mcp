@@ -1,7 +1,8 @@
 // The three modes of cloudflare.config.ts and the release gate's rules. No database.
 import { describe, expect, it } from "vitest";
 import config from "../cloudflare.config";
-import { GATE_CASES, type ManualRecord, manualProblems } from "../evals/gate-rules";
+import { type Definitions, GATE_CASES, type ManualRecord, manualProblems, sameDefinitions } from "../evals/gate-rules";
+import tools from "../evals/tools.json";
 import { IMPORT_DLQ, IMPORT_QUEUE, STAGING_IMPORT_DLQ, isDeadLetterQueue } from "../src/imports/schema";
 
 type Built = {
@@ -72,6 +73,23 @@ describe("the manual release gate", () => {
   it("accepts the ten prompts only while the tools match step 17", () => {
     expect(manualProblems(record(passing), all, true)).toEqual([]);
     expect(manualProblems(record(passing), all, false)).toEqual(["E02 was not run"]);
+  });
+
+  it("asks for all 30 when a description or a schema changes", () => {
+    const before = tools as unknown as Definitions;
+    type Editable = { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> };
+    expect(sameDefinitions(before, { ...before, tools: [...before.tools].reverse() })).toBe(true);
+    for (const edit of [
+      (t: Editable) => (t.description += " "),
+      (t: Editable) => (t.inputSchema.maxProperties = 0),
+      (t: Editable) => (t.outputSchema.required = []),
+    ]) {
+      const after = structuredClone(before);
+      edit(after.tools.find((t) => t.name === "list_company_members") as Editable);
+      const same = sameDefinitions(before, after);
+      expect(same).toBe(false);
+      expect(manualProblems(record(passing), all, same)).toEqual(["E02 was not run"]);
+    }
   });
 
   it("blocks a failed or missing prompt, and the untouched example", () => {

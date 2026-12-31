@@ -3,6 +3,25 @@
 /** The manual gate when the tools are the same as step 17's: reads, a search, a refusal and a declined write. */
 export const GATE_CASES = ["E01", "E04", "E08", "E14", "E16", "E17", "E19", "E21", "E26", "E28"];
 
+export type Definitions = { tools: { name: string }[]; widgets: { uri: string }[] };
+
+/**
+ * Whether two records of what a client sees (evals/tools*.json) are the same: tool names, titles, descriptions,
+ * schemas, annotations and _meta, and the widgets' listings and _meta. The order of keys and of the lists is ignored.
+ */
+export function sameDefinitions(a: Definitions, b: Definitions): boolean {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, v]) => [k, sorted(v)]));
+  };
+  const canonical = ({ tools, widgets }: Definitions) => {
+    const by = <T>(list: T[], key: (item: T) => string) => [...list].sort((x, y) => (key(x) < key(y) ? -1 : 1));
+    return JSON.stringify(sorted({ tools: by(tools, (t) => t.name), widgets: by(widgets, (w) => w.uri) }));
+  };
+  return canonical(a) === canonical(b);
+}
+
 /** evals/release.json: what a person saw when they ran the prompts by hand against staging. */
 export type ManualRecord = { date: string; app: string; commit: string; results: { id: string; pass: boolean }[] };
 

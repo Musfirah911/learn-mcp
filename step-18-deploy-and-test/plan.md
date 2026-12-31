@@ -50,7 +50,7 @@ Deploys stay **off** until the repository variable `STEP18_DEPLOY` is `true`. A 
 ## 6. Gates before production
 
 - **Cross-tenant**: `npm run prepare:cross-tenant` (laptop, owner strings) creates or resets the test users of two shared companies and one enterprise company, and a guest. `npm run check:cross-tenant` (CI, address and logins only) fails on any leak, skip or sign-in error, or if the guest, invited and then removed, still gets in.
-- **Evals** (`npm run evals:gate`): with `ANTHROPIC_API_KEY` and `EVAL_MCP_TOKEN`, the automated run, any failed case blocks. Without the key it prints `AUTOMATED EVALS DID NOT RUN` and checks `evals/release.json` (see `release.example.json`): E01, E04, E08, E14, E16, E17, E19, E21, E26 and E28 all pass, if the tools match step 17; otherwise all 30. It also blocks if the code changed since the tested commit.
+- **Evals** (`npm run evals:gate`): with `ANTHROPIC_API_KEY` and `EVAL_MCP_TOKEN`, the automated run, any failed case blocks. Without the key it prints `AUTOMATED EVALS DID NOT RUN` and checks `evals/release.json` (see `release.example.json`): E01, E04, E08, E14, E16, E17, E19, E21, E26 and E28 all pass, if what a client sees of the tools and widgets (`evals/tools.json`) matches step 17's (`evals/tools.step17.json`); otherwise all 30. It also blocks if the code changed since the tested commit.
 
 ## 7. Rollback, practised on staging
 
