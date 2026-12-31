@@ -14,6 +14,9 @@ const local: Fetch = (url, { signal: _signal, ...init }) => {
 
 const users = KINDS.map((kind, i) => ({ tag: `xt${i + 1}-${Date.now()}`, kind, email: `xt${i + 1}-${Date.now()}@example.com`, password: "test-password-123" }));
 
+// The real gaps between sign-ins are for the Free plan; the local Worker doesn't need them.
+const noWait = { wait: async () => {} };
+
 describe("the cross-tenant gate", () => {
 	const saved = mutable.SIGN_IN_STORE;
 	beforeAll(() => {
@@ -28,14 +31,14 @@ describe("the cross-tenant gate", () => {
 
 	it("prepares, passes every check, and can run again", { timeout: 600_000 }, async () => {
 		await prepare(URL_, users, databases(), local);
-		expect(await check(URL_, users, local)).toBe(CHECKS);
+		expect(await check(URL_, users, local, noWait)).toBe(CHECKS);
 		await prepare(URL_, users, databases(), local);
-		expect(await check(URL_, users, local)).toBe(CHECKS);
+		expect(await check(URL_, users, local, noWait)).toBe(CHECKS);
 	});
 
 	it("fails on a sign-in error", { timeout: 300_000 }, async () => {
 		const wrong = users.map((u, i) => (i === 2 ? { ...u, password: "not-the-password" } : u));
-		await expect(check(URL_, wrong, local)).rejects.toThrow(/sign-in failed/);
+		await expect(check(URL_, wrong, local, noWait)).rejects.toThrow(/sign-in failed/);
 	});
 
 	it("fails on a leak", { timeout: 300_000 }, async () => {
@@ -46,6 +49,6 @@ describe("the cross-tenant gate", () => {
 			const text = await response.text();
 			return new Response(text.replaceAll(users[1]!.tag, `${users[1]!.tag} ${users[0]!.tag}`), { status: response.status, headers: response.headers });
 		};
-		await expect(check(URL_, users, leaking)).rejects.toThrow(/LEAK/);
+		await expect(check(URL_, users, leaking, noWait)).rejects.toThrow(/LEAK/);
 	});
 });

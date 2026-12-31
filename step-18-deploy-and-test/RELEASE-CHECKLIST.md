@@ -40,4 +40,4 @@
 - [ ] A rise in `auth_refused`
 - [ ] `..._error` and `..._failed` lines; `import_message` with `retry` or `marked_failed`
 - [ ] Slow `durationMs`; in traces, long `db.transaction` spans
-- [ ] CPU time and "exceeded CPU" outcomes (the Free plan limit is 10 ms)
+- [ ] `exceededCpu` outcomes and CPU time. Known risk, staging and production: on 31 December 2026 a sign-in got a 503 (`exceededCpu`, 58 ms CPU, 1 of 122 staging requests; passing sign-ins used 222 to 265 ms). Free plan limit: 10 ms. Workers Paid removes it (`plan.md`)

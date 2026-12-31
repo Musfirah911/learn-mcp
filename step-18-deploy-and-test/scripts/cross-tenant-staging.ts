@@ -16,8 +16,14 @@ async function main(): Promise<void> {
 	const file = join(dirname(fileURLToPath(import.meta.url)), "..", ".env.staging.users");
 	const logins = process.env.STAGING_TEST_USERS || (existsSync(file) ? readFileSync(file, "utf8") : "");
 	if (!logins) throw new Error("There are no test users' logins: set STAGING_TEST_USERS, or run npm run prepare:cross-tenant.");
-	await check(url, readUsers(logins));
-	console.log(`Cross-tenant check passed: ${CHECKS} of ${CHECKS}, two shared companies, one enterprise company and a removed member.`);
+	const stats = { retries: 0 };
+	try {
+		await check(url, readUsers(logins), fetch, { stats });
+	} catch (error) {
+		console.error(`Sign-in retries: ${stats.retries}.`);
+		throw error;
+	}
+	console.log(`Cross-tenant check passed: ${CHECKS} of ${CHECKS}, two shared companies, one enterprise company and a removed member. Sign-in retries: ${stats.retries}.`);
 }
 
 main().catch((error: unknown) => {

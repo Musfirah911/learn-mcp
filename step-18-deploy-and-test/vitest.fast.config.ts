@@ -12,6 +12,8 @@ export default defineConfig(async () => {
         "test/approval.test.ts",
         "test/cimd-fetch.test.ts",
         "test/config.test.ts",
+        "test/cross-tenant-retry.test.ts",
+        "test/page-busy.test.ts",
         "test/eval-cases.test.ts",
         "test/events-webhook.test.ts",
       "test/invite-signup.test.ts",

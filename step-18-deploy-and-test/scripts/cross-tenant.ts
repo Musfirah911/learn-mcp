@@ -20,6 +20,14 @@ export type Databases = { signIn: string; shared: string; enterprise: string };
 
 const PROTOCOL = "2026-07-28";
 
+// On the Free plan Cloudflare can cut a sign-in off (exceededCpu, a 503), so sign-ins are spaced out
+// and only they are tried again, only on a 503. Nothing else is ever retried (plan.md, known risks).
+export const SIGN_IN_GAP_MS = 15_000;
+export const RETRY_WAIT_MS = 30_000;
+export const MAX_RETRIES = 2;
+export type Options = { wait?: (ms: number) => Promise<unknown>; stats?: { retries: number } };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export function readUsers(text: string): User[] {
 	const users = JSON.parse(text) as User[];
 	const complete = Array.isArray(users) && users.length === KINDS.length &&
@@ -29,14 +37,11 @@ export function readUsers(text: string): User[] {
 }
 
 /** A browser and an app talking to one server. Errors name the step and status only. */
-function client(url: string, fetcher: Fetch) {
+function client(url: string, fetcher: Fetch, { wait = sleep, stats = { retries: 0 } }: Options = {}) {
 	async function call(step: string, path: string, init: RequestInit, allow: number[] = [200, 201]): Promise<Response> {
-		for (let attempt = 1; ; attempt++) {
-			const response = await fetcher(`${url}${path}`, { redirect: "manual", signal: AbortSignal.timeout(60_000), ...init });
-			if (allow.includes(response.status)) return response;
-			if (response.status !== 429 || attempt >= 4) throw new Error(`${step} failed with status ${response.status}`);
-			await new Promise((resolve) => setTimeout(resolve, 11_000));
-		}
+		const response = await fetcher(`${url}${path}`, { redirect: "manual", signal: AbortSignal.timeout(60_000), ...init });
+		if (allow.includes(response.status)) return response;
+		throw new Error(`${step} failed with status ${response.status}`);
 	}
 	const json = (body: unknown, headers: Record<string, string> = {}): RequestInit => ({
 		method: "POST",
@@ -47,9 +52,25 @@ function client(url: string, fetcher: Fetch) {
 
 	const signUp = (user: User) => call("sign-up", "/api/auth/sign-up/email", json({ name: user.tag, email: user.email, password: user.password }));
 
+	let signedIn = false;
+	/** Signs in and returns the session cookie. */
+	async function signIn(step: string, user: User): Promise<string> {
+		if (signedIn) await wait(SIGN_IN_GAP_MS);
+		signedIn = true;
+		for (let retry = 0; ; ) {
+			const response = await call(step, "/api/auth/sign-in/email", json({ email: user.email, password: user.password }), [200, 201, 503]);
+			if (response.status !== 503) return cookieOf(response);
+			if (retry === MAX_RETRIES) throw new Error(`${step} failed with status 503 after ${MAX_RETRIES} retries`);
+			retry++;
+			stats.retries++;
+			console.log(`${step} got a 503: retry ${retry} of ${MAX_RETRIES} in ${RETRY_WAIT_MS / 1000} seconds.`);
+			await wait(RETRY_WAIT_MS);
+		}
+	}
+
 	/** The same OAuth flow Claude uses (test/oauth.ts). `company` picks one when the user has more than one. */
 	async function connect(user: User, company?: string): Promise<{ cookie: string; token: string; orgId: string }> {
-		const cookie = cookieOf(await call("sign-in", "/api/auth/sign-in/email", json({ email: user.email, password: user.password })));
+		const cookie = await signIn("sign-in", user);
 		const redirect = `${url}/callback`;
 		const registration = await call("client registration", "/api/auth/oauth2/register", json({
 			client_name: "cross-tenant-check", redirect_uris: [redirect], token_endpoint_auth_method: "none",
@@ -123,7 +144,7 @@ function client(url: string, fetcher: Fetch) {
 		}), name);
 	}
 
-	return { call, json, signUp, connect, rpc, read, confirmed };
+	return { call, json, signUp, signIn, connect, rpc, read, confirmed };
 }
 
 /** Creates or resets the users, their companies and one marker row each. Safe to run again. */
@@ -187,8 +208,8 @@ export async function prepare(url: string, users: User[], databases: Databases, 
 export const CHECKS = 12;
 
 /** Returns how many checks passed; throws on a leak, a missing answer or any error. */
-export async function check(url: string, users: User[], fetcher: Fetch = fetch): Promise<number> {
-	const app = client(url, fetcher);
+export async function check(url: string, users: User[], fetcher: Fetch = fetch, options: Options = {}): Promise<number> {
+	const app = client(url, fetcher, options);
 	const companies = users.filter((u) => u.kind !== "guest");
 	const guest = users.find((u) => u.kind === "guest");
 	if (companies.length !== 3 || !guest) throw new Error("The check needs three companies and a guest.");
@@ -216,8 +237,7 @@ export async function check(url: string, users: User[], fetcher: Fetch = fetch):
 	const link = invited.structuredContent?.accept_url;
 	// "Already a member" is left over from a run that stopped half way; the removal below clears it.
 	if (typeof link === "string") {
-		const cookie = (await app.call("guest sign-in", "/api/auth/sign-in/email", app.json({ email: guest.email, password: guest.password })))
-			.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+		const cookie = await app.signIn("guest sign-in", guest);
 		await app.call("accept invitation", "/api/auth/organization/accept-invitation", app.json({ invitationId: new URL(link).searchParams.get("id") }, { Cookie: cookie }));
 	} else if (!invited.content?.[0]?.text?.includes("already a member")) {
 		throw new Error("invite_member made no invitation");

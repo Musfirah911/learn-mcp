@@ -41,6 +41,8 @@ Reuses step 17's D1, KV, Hyperdrives and Neon branches; no migrations. `BETTER_A
 - **Accepted:** the sign-in role can still connect to Neon's empty `postgres` system database. It holds no data of ours.
 - The test project's storage and compute are shared with test runs, and its API key can reach `staging`.
 
+**31 December 2026: a 503 in CI (run 52908951891), accepted.** The guest's `POST /api/auth/sign-in/email` on staging was stopped with `exceededCpu` ("Worker exceeded CPU time limit."): CPU 58 ms, wall 1,428 ms. It was 1 of 122 staging requests in the last 7 days. Sign-ins that passed in the same run used 222 to 265 ms (wall 1.7 to 1.9 s); the median passing request used 22 ms. The logs don't show why this one was stopped. **Production has the same risk.** Decision: stay on the Free plan and keep password hashing as it is. Workers Paid removes the 10 ms limit. The cross-tenant check waits 15 s between sign-ins and retries a sign-in only, only on a 503, at most twice, and prints it. **Watch `exceededCpu` after each release.**
+
 ## 5. CI/CD (`.github/workflows/ci.yml`)
 
 `step-08` and `step-17` are unchanged. `step-18-test` runs on every push and pull request. On a push to `main` that changed `step-18-deploy-and-test/`: build both modes from one commit and lockfile, deploy staging, check, then deploy production after your approval. One deploy at a time per environment. Secrets come from GitHub Environment secrets, go into a temporary file for `--secrets-file`, and are never in a build.

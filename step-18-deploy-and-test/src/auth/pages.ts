@@ -74,10 +74,15 @@ const KNOWN_ERRORS = {
 function plainError(status, data) {
   const known = KNOWN_ERRORS[(data && data.code) || ""];
   if (known) return known;
+  // Cloudflare's own 503 (for example, over the CPU limit) is an HTML page, so only the status says what it is.
+  if (status === 503) return "Stockroom is busy right now. Please wait a minute and try again.";
   if (status === 429) return "Too many tries in a short time. Wait a minute, then try again.";
   if (status >= 500) return "Something went wrong on our side. Please try again in a moment.";
   return "That didn't work. Please try again. If it keeps happening, go back to your AI app and start connecting again.";
 }
+
+// After a busy answer the name and email stay for another try; the password is typed again.
+const clearPassword = () => { const field = document.getElementById("password"); if (field) field.value = ""; };
 
 // Calls Better Auth's JSON API with the session cookie, then follows its redirect.
 async function post(path, body) {
@@ -89,7 +94,10 @@ async function post(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   // raw keeps Better Auth's own text for the one place that has to recognise it; it is never shown.
-  if (!response.ok) throw Object.assign(new Error(plainError(response.status, data)), { raw: (data && data.message) || "" });
+  if (!response.ok) {
+    if (response.status === 503) clearPassword();
+    throw Object.assign(new Error(plainError(response.status, data)), { raw: (data && data.message) || "" });
+  }
   return data;
 }
 function follow(data) {
@@ -296,9 +304,10 @@ async function api(path, body) {
       throw new Error("You are already a member of this company. To use it from your AI app, disconnect and connect the app again.");
     }
     // Anything else on an invitation call: Better Auth's own text can be technical, so it is not shown.
-    if (path.startsWith("/organization/")) {
+    if (path.startsWith("/organization/") && response.status !== 503) {
       throw new Error("This invitation can't be used. It may have expired or been cancelled; ask your admin for a new one.");
     }
+    if (response.status === 503) clearPassword();
     throw new Error(plainError(response.status, data));
   }
   return data;
