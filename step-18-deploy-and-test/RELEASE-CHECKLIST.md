@@ -11,7 +11,7 @@
 - [ ] The 10 gate prompts (`TEST-PLAN.md`) run by hand on staging. Record them in `evals/release.json` (copy `evals/release.template.json`). 10 of 30 is enough only while the tool definitions are identical to step 17's
 
 ## 3. Answers, browser and evidence
-- [ ] Second seeded company: sign up a new made-up user, seed it as in `TEST-PLAN.md`, book a Metro DIY order dated 28 December 2026 in it (oracle Q10)
+- [ ] Second seeded company: open `https://learn-mcp-step-18-staging.mirealliora.workers.dev/sign-in`, create `oracle2@example.com`, run `node scripts/seed-staging.ts --email oracle2@example.com`, book a Metro DIY order dated 28 December 2026 in it (oracle Q10)
 - [ ] `VERIFY_BASE_URL=https://learn-mcp-step-18-staging.mirealliora.workers.dev node scripts/verify-oracle.ts`: 10 of 10
 - [ ] `VERIFY_BASE_URL=https://learn-mcp-step-18-staging.mirealliora.workers.dev npm run verify:browser`
 - [ ] Update `VERIFICATION.md` for the commit being released (it still covers step 17)

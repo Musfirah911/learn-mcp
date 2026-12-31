@@ -137,7 +137,21 @@ export async function withClient<T>(connectionString: string, run: (db: Db) => P
  */
 export function signInDatabase(connectionString: string): { pool: object; d1: object; drain: () => Promise<void> } {
   const pool = new Pool({ connectionString, max: 3, idleTimeoutMillis: 100, connectionTimeoutMillis: 10_000 });
-  pool.on("error", (error) => safeConsole.error(JSON.stringify({ event: "db_error", code: errorCode(error) })));
+  // As in withClient: an error on a connection we are closing is noise (the socket says it has been closed).
+  // This listener is added before the pool's own, which closes a broken connection, so a real error is seen first.
+  pool.on("connect", (client) => {
+    let closing = false;
+    const end = client.end.bind(client) as (...args: unknown[]) => unknown;
+    client.end = ((...args: unknown[]) => {
+      closing = true;
+      return end(...args);
+    }) as typeof client.end;
+    client.on("error", (error) => {
+      if (!closing) safeConsole.error(JSON.stringify({ event: "db_error", code: errorCode(error) }));
+    });
+  });
+  // Logged above. Without a listener the pool's 'error' event would crash the request.
+  pool.on("error", () => {});
   const prepare = (sql: string) => {
     let n = 0;
     const text = sql.replace(/\?/g, () => `$${++n}`);

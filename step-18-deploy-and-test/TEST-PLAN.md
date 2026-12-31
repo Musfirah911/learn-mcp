@@ -6,7 +6,7 @@ The figures come from `verification/oracle.md`. They have not been checked on st
 
 ## Set up once
 
-The cross-tenant companies have no sales. Test as the **guest** user (4th entry in `.env.staging.users`). Load the sample sales into its own company (PowerShell; it refuses anything but the staging branch):
+The cross-tenant companies have no sales. Test as the **guest** user (4th entry in `.env.staging.users`). Onboard its own company and load the sample sales (PowerShell; it refuses anything but the staging branch, and is safe to run twice):
 
 ```powershell
 node D:\learn-mcp\step-18-deploy-and-test\scripts\seed-staging.ts
@@ -15,6 +15,7 @@ node D:\learn-mcp\step-18-deploy-and-test\scripts\seed-staging.ts
 - [ ] Company seeded (it must report about 305 orders, not only `flat_sales`)
 - [ ] Policies added: ask to add each file in `policies/shared/` as a policy document
 - [ ] Staff account: ask `Invite staff-test@example.com to my company.`, type INVITE, open the link and sign up. If it asks you to verify the email, set `emailVerified` for that user in the staging sign-in database
+- [ ] Oracle check only, second company: create `oracle2@example.com` at `https://learn-mcp-step-18-staging.mirealliora.workers.dev/sign-in`, then `node D:\learn-mcp\step-18-deploy-and-test\scripts\seed-staging.ts --email oracle2@example.com`
 - [ ] Do not run the cross-tenant check while you are testing
 
 "Confirm (WORD)" means a form where you type the word, or a link to Stockroom's approval page.

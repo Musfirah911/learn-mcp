@@ -1,4 +1,6 @@
-// Loads the sample sales into the staging guest's own company: node scripts/seed-staging.ts [--check]
+// Onboards a made-up user's own company on staging (its catalog row, shared tier) and loads the sample sales into it.
+//   node scripts/seed-staging.ts [--check]                 the guest test user
+//   node scripts/seed-staging.ts --email name@example.com  another made-up user, who has signed up on staging
 //
 // Refuses unless both connection strings point at the branch "staging" of the learn-mcp-tests project, as Neon
 // itself reports it. --check does everything but the copy. Running it twice changes nothing. Prints no secret.
@@ -48,18 +50,29 @@ async function main(): Promise<void> {
 		}
 	}
 
-	const guest = readUsers(read(".env.staging.users")).find((u) => u.kind === "guest")!;
-	// The earliest membership is the guest's own company; a check that stopped half way may have left a second.
+	const flag = process.argv.indexOf("--email");
+	const email = flag >= 0 ? (process.argv[flag + 1] ?? "").toLowerCase() : readUsers(read(".env.staging.users")).find((u) => u.kind === "guest")!.email;
+	if (!email.endsWith("@example.com")) throw new Error("Refused: only a made-up @example.com user.");
+	// The user's own company (the slug src/auth/auth.ts gives it), never one they were invited into.
 	const orgId = await withClient(signIn, async (db) =>
-		(await db.query<{ organizationId: string }>(
-			`SELECT m."organizationId" FROM "member" m JOIN "user" u ON u."id" = m."userId" WHERE u."email" = $1 ORDER BY m."createdAt" LIMIT 1`,
-			[guest.email],
-		)).rows[0]?.organizationId);
-	if (!orgId) throw new Error("The guest has no company. Run npm run prepare:cross-tenant first.");
-	if (process.argv.includes("--check")) return console.log("Check passed: both databases are on the staging branch and the guest has a company. Nothing was changed.");
+		(await db.query<{ id: string }>(
+			`SELECT o."id" FROM "organization" o JOIN "user" u ON o."slug" = 'personal-' || lower(u."id") WHERE u."email" = $1`,
+			[email],
+		)).rows[0]?.id);
+	if (!orgId) throw new Error("That user has no company of their own on staging. Sign up there first (the guest: npm run prepare:cross-tenant).");
+	if (process.argv.includes("--check")) return console.log("Check passed: both databases are on the staging branch and the user has a company. Nothing was changed.");
 
-	const result = await withClient(business, (db) => copyDemoCompany(db, orgId));
-	console.log(result.copied ? `Copied into the guest's company: ${JSON.stringify(result.counts)}` : result.reason);
+	await withClient(business, async (db) => {
+		// The Worker refuses a company with no catalog row. Running this again changes nothing.
+		await db.query("BEGIN");
+		await db.query(`SELECT set_config('app.tenant_id', $1, true)`, [orgId]);
+		await db.query(`INSERT INTO public.tenants (org_id, tier, db_binding) VALUES ($1, 'shared', NULL) ON CONFLICT (org_id) DO NOTHING`, [orgId]);
+		await db.query(`INSERT INTO public.company_settings (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [orgId]);
+		await db.query("COMMIT");
+		const result = await copyDemoCompany(db, orgId);
+		console.log("The company is onboarded.");
+		console.log(result.copied ? `Copied into it: ${JSON.stringify(result.counts)}` : result.reason);
+	});
 }
 
 main().catch((error: unknown) => {
